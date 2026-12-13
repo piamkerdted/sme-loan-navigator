@@ -1,0 +1,16 @@
+synthetic: true
+market: thailand
+objective: Rooftop solar PV to cut grid electricity costs
+note: SYNTHETIC DATA - not a real company.
+currency: THB
+company_name: Synthetic Demo Co., Ltd.
+tax_id: '0000000000000'
+sector: Food processing
+site_address: 1 Synthetic Road, Bangkok 10000
+contact:
+  name: Synthetic Owner
+  email: owner@example-synthetic.test
+  phone: +66 000 000 000
+employees: 60
+annual_sales_thb: 120000000
+years_in_business: 6

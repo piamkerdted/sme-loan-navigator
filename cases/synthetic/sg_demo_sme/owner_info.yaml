@@ -1,0 +1,17 @@
+synthetic: true
+market: singapore
+objective: Rooftop solar PV to cut grid electricity costs
+note: SYNTHETIC DATA - not a real company.
+currency: SGD
+company_name: Synthetic Demo Pte Ltd
+uen: 2026SYN001A
+sector: Precision engineering
+site_address: 1 Synthetic Road, Singapore 000000
+contact:
+  name: Synthetic Owner
+  email: owner@example-synthetic.test
+  phone: +65 0000 0000
+employees: 45
+annual_revenue_sgd: 4200000
+local_shareholding_pct: 0.6
+years_in_business: 8
