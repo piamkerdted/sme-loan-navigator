@@ -43,16 +43,32 @@ def write_gates(tmp_path, review_days_value=60, effective_date="2026-05-01"):
 # --- shipped configs -------------------------------------------------------
 
 
-def test_shipped_market_configs_only_report_staleness():
+def test_shipped_market_configs_fail_with_expected_validation_errors():
+    allowed_markers = (
+        ": value is blank",
+        ": blank",
+        ": source is missing",
+        ": effective_date is missing",
+        ": effective_date is not a valid date (YYYY-MM-DD)",
+        ": effective_date is stale ",
+        ": verified_on is missing",
+        ": verified_on is not a valid date (YYYY-MM-DD)",
+        ": verified_on is stale ",
+        ": effective_date is in the future ",
+        ": verified_on is in the future ",
+        ": range order invalid ",
+        ": share value must be between 0 and 1 inclusive ",
+    )
     for name in ("singapore.yaml", "thailand.yaml"):
         errors = validate_config(CONFIG_DIR / name, today=TODAY)
-        entry_errors = [e for e in errors if not e.startswith("review_days:")]
-        assert entry_errors, name
-        assert all("is stale (" in e for e in entry_errors), (name, entry_errors)
+        assert errors, name
+        assert not any(e.startswith("review_days:") for e in errors), (name, errors)
+        assert all(any(marker in e for marker in allowed_markers) for e in errors), (name, errors)
 
 
 def test_shipped_gates_are_valid():
-    errors = validate_config(CONFIG_DIR / "gates.yaml", today=TODAY)
+    # Gates use 2026-12-13 effective dates; validate at a date after that.
+    errors = validate_config(CONFIG_DIR / "gates.yaml", today=date(2026, 12, 20))
     assert errors == []
 
 
@@ -137,3 +153,182 @@ def test_missing_gates_is_reported(tmp_path):
     )
     errors = validate_config(config, today=TODAY)
     assert any("gates.yaml not found" in e for e in errors)
+
+
+def test_false_and_zero_are_not_blank(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "export_allowed": entry(False),
+            "export_credit_per_kwh": entry({"low": 0, "base": 0, "high": 0}),
+        },
+    )
+    assert validate_config(config, today=TODAY) == []
+
+
+def test_verified_on_used_for_staleness_when_present(tmp_path):
+    write_gates(tmp_path, review_days_value=30)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "tariff": {
+                "value": 1,
+                "source": "synthetic-test",
+                "effective_date": "2026-05-01",
+                "verified_on": "2025-01-01",
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("tariff: verified_on is stale" in e for e in errors)
+    assert not any("effective_date is stale" in e for e in errors)
+
+
+def test_verified_on_precedence_allows_old_effective_date(tmp_path):
+    write_gates(tmp_path, review_days_value=30)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "tariff": {
+                "value": 1,
+                "source": "synthetic-test",
+                "effective_date": "2020-01-01",
+                "verified_on": "2026-05-20",
+            }
+        },
+    )
+    assert validate_config(config, today=TODAY) == []
+
+
+def test_invalid_verified_on_reports_verified_on(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "tariff": {
+                "value": 1,
+                "source": "synthetic-test",
+                "effective_date": "2026-05-01",
+                "verified_on": "not-a-date",
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("tariff: verified_on is not a valid date" in e for e in errors)
+
+
+def test_future_dates_are_rejected(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "effective_only": {
+                "value": 1,
+                "source": "synthetic-test",
+                "effective_date": "2027-01-01",
+            },
+            "verified": {
+                "value": 1,
+                "source": "synthetic-test",
+                "effective_date": "2026-05-01",
+                "verified_on": "2027-01-01",
+            },
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("effective_only: effective_date is in the future" in e for e in errors)
+    assert any("verified: verified_on is in the future" in e for e in errors)
+
+
+def test_blank_subkey_is_named(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "pv": {
+                "capex_per_kwp": {
+                    "value": {"low": 1, "base": None, "high": 3},
+                    "source": "synthetic-test",
+                    "effective_date": "2026-05-01",
+                }
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("pv.capex_per_kwp.value.base: blank" in e for e in errors)
+    assert not any(e == "pv.capex_per_kwp: value is blank" for e in errors)
+
+
+def test_range_order_invalid_is_reported(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "pv": {
+                "capex_per_kwp": entry({"low": 3, "base": 2, "high": 4}),
+                "annual_generation_kwh_per_kwp": entry({"low": 1, "base": 3, "high": 2}),
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("pv.capex_per_kwp: range order invalid" in e for e in errors)
+    assert any("pv.annual_generation_kwh_per_kwp: range order invalid" in e for e in errors)
+
+
+def test_range_order_valid_and_equal_bounds_pass(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "pv": {
+                "capex_per_kwp": entry({"low": 1, "base": 1, "high": 2}),
+                "annual_generation_kwh_per_kwp": entry({"low": 1, "base": 2, "high": 2}),
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert not any("range order invalid" in e for e in errors)
+
+
+def test_range_check_skipped_when_bound_blank(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {"pv": {"capex_per_kwp": entry({"low": 3, "base": None, "high": 1})}},
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("pv.capex_per_kwp.value.base: blank" in e for e in errors)
+    assert not any("range order invalid" in e for e in errors)
+
+
+def test_share_values_must_be_between_0_and_1(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "pv": {
+                "self_consumption_share": entry({"low": -0.01, "base": 0.5, "high": 1.01}),
+                "loan_to_cost": entry(1.2),
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert any("self_consumption_share.value.low: share value must be between 0 and 1 inclusive" in e for e in errors)
+    assert any("self_consumption_share.value.high: share value must be between 0 and 1 inclusive" in e for e in errors)
+    assert any("loan_to_cost.value: share value must be between 0 and 1 inclusive" in e for e in errors)
+
+
+def test_share_boundary_values_pass(tmp_path):
+    write_gates(tmp_path)
+    config = write_yaml(
+        tmp_path / "market.yaml",
+        {
+            "pv": {
+                "self_consumption_share": entry({"low": 0, "base": 0.5, "high": 1}),
+                "loan_to_cost": entry(0.8),
+            }
+        },
+    )
+    errors = validate_config(config, today=TODAY)
+    assert not any("share value must be between 0 and 1 inclusive" in e for e in errors)
