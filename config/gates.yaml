@@ -1,0 +1,65 @@
+# Gates config.
+# Every entry requires value, source and effective_date.
+# Values are intentionally blank until sourced; do not invent numbers.
+# review_days is the maximum age (in days) an effective_date may be before
+# the config is considered stale.
+
+# Max payback years for a project to count as worth it.
+worth_it:
+  value: 5
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Max share of the SME's cash flow that debt service may take.
+affordability:
+  value: 0.80
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Minimum DSCR required on the low (conservative) savings case.
+min_dscr_low_case:
+  value: 1.10
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Minimum share of the 12 months of bill data that must be present.
+min_completeness:
+  value: 0.9
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Maximum share of bill figures allowed to be estimated rather than measured.
+max_estimated_share:
+  value: 0.10
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Maximum owner clarification rounds before stopping and handing off.
+max_owner_question_rounds:
+  value: 2
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Maximum allowed width of the low-to-high savings range, as a fraction.
+max_savings_range_width:
+  value: 0.50
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Minimum evidence completeness before any eligibility claim is allowed.
+min_eligibility_evidence:
+  value: 1.0
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Minimum number of financing options that must be shown.
+min_options_shown:
+  value: 2
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"
+
+# Maximum age in days of an effective_date before the config is stale.
+review_days:
+  value: 180
+  source: "Founder judgment, drafted with AI assistance and reviewed by me"
+  effective_date: "2026-12-13"

@@ -1,0 +1,257 @@
+{
+  "run_id": "20261213_sg_demo_sme_run1",
+  "case": "sg_demo_sme",
+  "market": "singapore",
+  "created_at": "2026-12-13T15:57:36",
+  "mock_llm": true,
+  "status": "completed",
+  "gates": {
+    "worth_it": 5,
+    "affordability": 0.8,
+    "min_dscr_low_case": 1.1,
+    "min_completeness": 0.9,
+    "max_estimated_share": 0.1,
+    "max_owner_question_rounds": 2,
+    "max_savings_range_width": 0.5,
+    "min_eligibility_evidence": 1.0,
+    "min_options_shown": 2,
+    "review_days": 180
+  },
+  "traces": [
+    {
+      "agent": "intake",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "case_dir": "cases/synthetic/sg_demo_sme",
+        "market": "singapore"
+      },
+      "tool_calls": [],
+      "output": {
+        "bill_files": [
+          "sg_demo_sme_2026-01.pdf",
+          "sg_demo_sme_2026-02.pdf",
+          "sg_demo_sme_2026-03.pdf",
+          "sg_demo_sme_2026-03_duplicate.pdf",
+          "sg_demo_sme_2026-04.pdf",
+          "sg_demo_sme_2026-05.pdf",
+          "sg_demo_sme_2026-06.pdf",
+          "sg_demo_sme_2026-07.pdf",
+          "sg_demo_sme_2026-08.pdf",
+          "sg_demo_sme_2026-09.pdf",
+          "sg_demo_sme_2026-10.pdf",
+          "sg_demo_sme_2026-11.pdf"
+        ],
+        "owner_info": {
+          "synthetic": true,
+          "market": "singapore",
+          "objective": "Rooftop solar PV to cut grid electricity costs",
+          "note": "SYNTHETIC DATA - not a real company.",
+          "currency": "SGD",
+          "company_name": "Synthetic Demo Pte Ltd",
+          "uen": "2026SYN001A",
+          "sector": "Precision engineering",
+          "site_address": "1 Synthetic Road, Singapore 000000",
+          "contact": {
+            "name": "Synthetic Owner",
+            "email": "owner@example-synthetic.test",
+            "phone": "+65 0000 0000"
+          },
+          "employees": 45,
+          "annual_revenue_sgd": 4200000,
+          "local_shareholding_pct": 0.6,
+          "years_in_business": 8
+        },
+        "figures": [],
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/intake.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "qa_redteam",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "mode": "qa",
+        "owner_answers": {}
+      },
+      "tool_calls": [
+        {
+          "tool": "completeness",
+          "args": {},
+          "status": "stub",
+          "error": "completeness is a stub"
+        },
+        {
+          "tool": "compute_scope2",
+          "args": {},
+          "status": "stub",
+          "error": "compute_scope2 is a stub"
+        }
+      ],
+      "output": {
+        "flags": [
+          "mock: calculations not implemented (stub)"
+        ],
+        "owner_questions": [],
+        "blocked": false,
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/qa_redteam.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "savings",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "baseline": {}
+      },
+      "tool_calls": [
+        {
+          "tool": "pv_model",
+          "args": {},
+          "status": "stub",
+          "error": "pv_model is a stub"
+        }
+      ],
+      "output": {
+        "ranges": {},
+        "figures": [],
+        "assumptions": [],
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/savings.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "qa_redteam",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "mode": "challenge",
+        "owner_answers": {}
+      },
+      "tool_calls": [
+        {
+          "tool": "completeness",
+          "args": {},
+          "status": "stub",
+          "error": "completeness is a stub"
+        },
+        {
+          "tool": "compute_scope2",
+          "args": {},
+          "status": "stub",
+          "error": "compute_scope2 is a stub"
+        }
+      ],
+      "output": {
+        "flags": [
+          "mock: calculations not implemented (stub)"
+        ],
+        "owner_questions": [],
+        "blocked": false,
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/qa_redteam.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "financing",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "savings": {},
+        "catalogue": []
+      },
+      "tool_calls": [
+        {
+          "tool": "compare_loans",
+          "args": {},
+          "status": "stub",
+          "error": "compare_loans is a stub"
+        }
+      ],
+      "output": {
+        "options": [],
+        "verdicts": {},
+        "figures": [],
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/financing.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "founder_review",
+      "status": "pending",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "qa_flags": [
+          "mock: calculations not implemented (stub)"
+        ],
+        "challenge_flags": [
+          "mock: calculations not implemented (stub)"
+        ]
+      },
+      "tool_calls": [],
+      "output": {
+        "financing_claims": {},
+        "verdict": "pending founder review"
+      },
+      "prompt_file": null,
+      "lessons_loaded": false
+    },
+    {
+      "agent": "reporter",
+      "status": "ok",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "pack": {}
+      },
+      "tool_calls": [],
+      "output": {
+        "pack_path": "",
+        "text": "mock fixture",
+        "notes": "mock fixture"
+      },
+      "prompt_file": "prompts/reporter.md",
+      "lessons_loaded": false
+    },
+    {
+      "agent": "orchestrator",
+      "status": "completed",
+      "started_at": "2026-12-13T15:57:36",
+      "finished_at": "2026-12-13T15:57:36",
+      "inputs": {
+        "case_dir": "cases/synthetic/sg_demo_sme",
+        "market": "singapore",
+        "mock_llm": true
+      },
+      "tool_calls": [],
+      "output": {
+        "run_dir": "/Users/kanitnuch/Documents/EMF/school_work/module_2/AIC/sme-loan-navigator/runs/20261213_sg_demo_sme_run1",
+        "status": "completed",
+        "flow": [
+          "intake",
+          "qa_redteam:qa",
+          "savings",
+          "qa_redteam:challenge",
+          "financing",
+          "founder_review",
+          "reporter"
+        ]
+      },
+      "prompt_file": "prompts/orchestrator.md",
+      "lessons_loaded": false
+    }
+  ]
+}

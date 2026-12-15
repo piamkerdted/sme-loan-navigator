@@ -1,0 +1,43 @@
+# Thailand market config.
+# Every entry requires value, source and effective_date.
+# Values are intentionally blank until sourced; do not invent numbers.
+# Thai data is synthetic; label every Thai output "synthetic".
+
+grid_factor_kwh:
+  value: 0.475
+  source: "TGO Thailand CFO emission factor database, electricity grid mix, Scope 2"
+  effective_date: "2026-01-01"
+
+tariff_per_kwh:
+  value: 3.18
+  source: "PEA Schedule 3 Medium General Service, normal energy charge below 22 kV, excluding demand charge, Ft, service charge and VAT. https://www.boi.go.th/index.php?language=en&page=utility_costs"
+  effective_date: "2023-06-30"
+
+# Financing option catalogue.
+# Add one entry per option; each entry must have value, source, effective_date.
+# Example shape (do not fill until sourced):
+# financing:
+#   <option_name>:
+#     value:
+#     source:
+#     effective_date:
+financing:
+  scb_sustainable_financing:
+    value:
+      currency: THB
+      max_amount: 50000000
+      max_tenor_years: 10
+      first_year_interest_rate: 0.0299
+      subsequent_interest_rate: "MLR - 1.5%"
+      unsecured: true
+      minimum_annual_sales: 75000000
+      maximum_annual_sales: 500000000
+      minimum_business_experience_years: 4
+      eligible_uses:
+        - solar_cell_installation
+        - energy_efficiency_systems
+        - energy_efficient_machinery
+        - environmental_improvement_projects
+      promotional_period_end: "2026-12-31"
+    source: "SCB Thailand Sustainable Financing official product page"
+    effective_date: "2026-10-01"

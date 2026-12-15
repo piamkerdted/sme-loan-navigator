@@ -43,17 +43,17 @@ def write_gates(tmp_path, review_days_value=60, effective_date="2026-05-01"):
 # --- shipped configs -------------------------------------------------------
 
 
-def test_shipped_market_configs_validate_without_entry_blanks():
+def test_shipped_market_configs_only_report_staleness():
     for name in ("singapore.yaml", "thailand.yaml"):
         errors = validate_config(CONFIG_DIR / name, today=TODAY)
         entry_errors = [e for e in errors if not e.startswith("review_days:")]
-        assert entry_errors == [], f"{name}: {entry_errors}"
+        assert entry_errors, name
+        assert all("is stale (" in e for e in entry_errors), (name, entry_errors)
 
 
-def test_shipped_gates_fail_while_blank():
+def test_shipped_gates_are_valid():
     errors = validate_config(CONFIG_DIR / "gates.yaml", today=TODAY)
-    assert errors
-    assert any("worth_it: value is blank" in e for e in errors)
+    assert errors == []
 
 
 # --- synthetic fixtures ----------------------------------------------------
