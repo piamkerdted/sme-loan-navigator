@@ -25,6 +25,7 @@ class QARedteamInput:
     tool_results: list = field(default_factory=list)
     owner_answers: dict = field(default_factory=dict)
     gates: dict = field(default_factory=dict)
+    savings_output: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -34,6 +35,7 @@ class QARedteamOutput:
     blocked: bool = False
     owner_questions_path: str = ""
     escalated_to_founder: bool = False
+    challenges: list = field(default_factory=list)
     notes: str = ""
 
 

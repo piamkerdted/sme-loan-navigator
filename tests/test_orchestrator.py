@@ -81,11 +81,15 @@ def test_run_case_creates_folder_and_log(tmp_path, monkeypatch):
         "qa_redteam",
         "savings",
         "qa_redteam",
+        "savings",
         "financing",
         "founder_review",
         "reporter",
         "orchestrator",
     ]
+    financing = next(t for t in log["traces"] if t["agent"] == "financing")
+    assert financing["status"] == "skipped"
+    assert financing["output"]["savings_verdict"] in (None, "", "not recommended", "needs more data", "not recommended now")
 
 
 def test_second_run_increments(tmp_path, monkeypatch):

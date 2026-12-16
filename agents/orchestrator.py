@@ -295,14 +295,63 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
         flow.append("savings")
 
         challenge_out = QARedteamAgent().run(
-            QARedteamInput(mode="challenge", gates=gates), run_log, ctx
+            QARedteamInput(mode="challenge", gates=gates, savings_output=asdict(savings_out)), run_log, ctx
         )
         flow.append("qa_redteam:challenge")
 
-        financing_out = FinancingAgent().run(
-            FinancingInput(savings={}), run_log, ctx
+        savings_response = SavingsAgent().run(
+            SavingsInput(
+                baseline=intake_payload.get("monthly_summary") or {},
+                mode="respond",
+                challenge=getattr(challenge_out, "challenges", []) or [],
+                intake_output=intake_payload,
+                previous_output=asdict(savings_out),
+                tool_results=tool_results,
+            ),
+            run_log,
+            ctx,
         )
-        flow.append("financing")
+        flow.append("savings:response")
+
+        savings_payload = asdict(savings_response)
+        savings_verdict = str(savings_payload.get("verdict") or "").strip().lower()
+        if savings_verdict == "recommended":
+            financing_out = FinancingAgent().run(
+                FinancingInput(
+                    savings=savings_payload,
+                    annual_bill=((intake_payload.get("monthly_summary") or {}).get("totals") or {}).get("cost", {}).get("value"),
+                    owner_info=intake_payload.get("owner_info") or {},
+                    intake_output=intake_payload,
+                ),
+                run_log,
+                ctx,
+            )
+            flow.append("financing")
+        else:
+            run_log.traces.append(
+                AgentTrace(
+                    agent="financing",
+                    status="skipped",
+                    started_at=now(),
+                    finished_at=now(),
+                    inputs={
+                        "savings_verdict": savings_verdict or None,
+                        "reason": "Financing runs only when savings verdict is recommended.",
+                    },
+                    tool_calls=[],
+                    llm_calls=[],
+                    output={
+                        "skipped": True,
+                        "reason": "Financing runs only when savings verdict is recommended.",
+                        "savings_verdict": savings_verdict or None,
+                    },
+                    prompt_file="prompts/financing.md",
+                    lessons_loaded=False,
+                )
+            )
+            from .financing import FinancingOutput
+            financing_out = FinancingOutput(notes="Skipped because savings verdict is not recommended.")
+            flow.append("financing:skipped")
 
         _founder_trace(
             run_log,

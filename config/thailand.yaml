@@ -13,6 +13,49 @@ tariff_per_kwh:
   source: "PEA Schedule 3 Medium General Service, normal energy charge below 22 kV, excluding demand charge, Ft, service charge and VAT. https://www.boi.go.th/index.php?language=en&page=utility_costs"
   effective_date: "2023-06-30"
 
+pv:
+  capex_per_kwp:              # SGD per kWp installed
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  annual_generation_kwh_per_kwp:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  self_consumption_share:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  export_credit_per_kwh:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  roof_m2_per_kwp:
+    value:
+    source: ""
+    effective_date: ""
+  export_allowed:
+    value:            # true or false
+    source: ""
+    effective_date: ""
+  annual_opex_per_kwp:
+    value:
+    source: ""
+    effective_date: ""
+  loan_to_cost:
+    value:
+    source: ""
+    effective_date: ""
+  interest_rate:
+    value:
+    source: ""
+    effective_date: ""
+  tenor_years:
+    value:
+    source: ""
+    effective_date: ""
+
+
 # Financing option catalogue.
 # Add one entry per option; each entry must have value, source, effective_date.
 # Example shape (do not fill until sourced):
@@ -22,22 +65,88 @@ tariff_per_kwh:
 #     source:
 #     effective_date:
 financing:
-  scb_sustainable_financing:
+  ttb_sme_green_loan:
     value:
+      provider: "ttb"
+      type: green_labelled
       currency: THB
       max_amount: 50000000
-      max_tenor_years: 10
-      first_year_interest_rate: 0.0299
-      subsequent_interest_rate: "MLR - 1.5%"
-      unsecured: true
-      minimum_annual_sales: 75000000
-      maximum_annual_sales: 500000000
-      minimum_business_experience_years: 4
-      eligible_uses:
-        - solar_cell_installation
-        - energy_efficiency_systems
-        - energy_efficient_machinery
-        - environmental_improvement_projects
-      promotional_period_end: "2026-12-31"
-    source: "SCB Thailand Sustainable Financing official product page"
-    effective_date: "2026-10-01"
+      max_financing_share: 0.8        # FOUNDER ASSUMPTION, not published
+      max_tenor_years: 8
+      interest_rate: 0.08075          # PROXY: SCB MRR 6.575% (2 Mar 2026) + 1.50%; ttb's normal rate not published
+      rate_basis: proxy
+      promo_rate: 0.0599
+      promo_months: 24
+      upfront_fee_share: 0
+      annual_fee_share: 0
+      referral_fee_to_us_share: 0
+      eligibility:
+        max_sme_revenue: 0            # 0 = no limit stated
+        max_sme_employees: 0
+        sme_size_test: either
+        local_shareholding_min: 0
+        allowed_project_types: [rooftop_pv, energy_efficiency]
+        requires_guaranteed_savings: false
+        other_criteria:
+          - "Borrower must be a juristic person"
+          - "Project must qualify under ttb's environmental project criteria"
+          - "Post-promotion rate is a proxy; fees not published"
+    source: "ttb SME Green Loan page https://www.ttbbank.com/en/sme/sme-loan-and-working-capital-for-business/sme-long-term-loan/sme-ttb-green-loan (5.99% first 2 years, up to 50m baht, up to 8 years); proxy rate from SCB Green Loan terms https://www.scb.co.th/getmedia/987ba22a-7f24-405d-a5f4-4f4b500b8d4c/20260825-tc-green-loan-don-jai-ssme.pdf; share is a founder assumption"
+    effective_date: "2026-12-15"
+
+  krungsri_sme_solar_rooftop:
+    value:
+      provider: "Krungsri"
+      type: green_labelled
+      currency: THB
+      max_amount: 0                   # 0 = no cap found in the text I could read
+      max_financing_share: 0.8        # FOUNDER ASSUMPTION, not published
+      max_tenor_years: 7
+      interest_rate: 0.08075          # PROXY, same as above
+      rate_basis: proxy
+      promo_rate: 0.035
+      promo_months: 24                # fixed for the first 2 years
+      upfront_fee_share: 0
+      annual_fee_share: 0
+      referral_fee_to_us_share: 0
+      eligibility:
+        max_sme_revenue: 0
+        max_sme_employees: 0
+        sme_size_test: either
+        local_shareholding_min: 0
+        allowed_project_types: [rooftop_pv]
+        requires_guaranteed_savings: false
+        other_criteria:
+          - "Loan limit not confirmed; ask the bank"
+          - "3.5% is stated as the lowest special rate; the actual rate may be higher"
+          - "Post-promotion rate is a proxy; fees not published"
+    source: "Krungsri SME Solar Rooftop page https://www.krungsri.com/th/business/loans/krungsri-sme-sustainability-loan-for-all/krungsri-sme-solar-rooftop (3.5% fixed first 2 years, up to 7 years); proxy rate from SCB terms; share is a founder assumption"
+    effective_date: "2026-12-15"
+
+  kasikorn_k_energy_saving_guarantee:
+    value:
+      provider: "Kasikorn Bank"
+      type: green_labelled
+      currency: THB
+      max_amount: 0                   # 0 = no cap found
+      max_financing_share: 1.0        # page states maximum 100%
+      max_tenor_years: 12             # from an earlier read of the page; re-confirm
+      interest_rate: 0.08075          # PROXY: the bank only says "based on the bank's announcement"
+      rate_basis: proxy
+      promo_rate: 0.08075
+      promo_months: 0
+      upfront_fee_share: 0
+      annual_fee_share: 0
+      referral_fee_to_us_share: 0
+      eligibility:
+        max_sme_revenue: 0
+        max_sme_employees: 0
+        sme_size_test: either
+        local_shareholding_min: 0
+        allowed_project_types: [rooftop_pv]
+        requires_guaranteed_savings: true   # from an earlier read; re-confirm
+        other_criteria:
+          - "Needs guaranteed energy savings from a qualified energy-saving company, with a performance evaluation summary (re-confirm)"
+          - "Tenor and rate must be confirmed with the bank"
+    source: "Kasikorn K-Energy Saving Guarantee Program (Solar Rooftop) https://www.kasikornbank.com/en/business/sme/loan/special-loan/pages/k-energy-saving-guarantee-program-solar-rooftop.aspx (maximum 100% loan limit; rate per bank announcement); other fields from an earlier read, to re-confirm"
+    effective_date: "2026-12-15"

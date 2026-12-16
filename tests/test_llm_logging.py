@@ -36,6 +36,8 @@ def test_llm_calls_logged_in_run_log(tmp_path, monkeypatch):
     run_path = orchestrator.run_case(case_dir, "singapore", mock_llm=True)
     log = json.loads((orchestrator.Path(run_path) / "run_log.json").read_text(encoding="utf-8"))
     assert "llm_calls" in log
+    # Financing is skipped unless savings verdict is "recommended".
+    # Savings response pass adds one LLM call.
     assert len(log["llm_calls"]) >= 6
     for call in log["llm_calls"]:
         assert "prompt_tokens" in call
@@ -44,6 +46,8 @@ def test_llm_calls_logged_in_run_log(tmp_path, monkeypatch):
         assert "cost" in call
         assert "cost_source" in call
         assert "mock" in call
+    financing = next(t for t in log["traces"] if t["agent"] == "financing")
+    assert financing["status"] == "skipped"
 
 
 def test_non_mock_llm_retries_and_logs_tokens_and_cost(tmp_path, monkeypatch):

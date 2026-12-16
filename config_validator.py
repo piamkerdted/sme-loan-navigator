@@ -186,6 +186,16 @@ def _walk(node, prefix, review_days, today, errors):
         _walk(child, child_prefix, review_days, today, errors)
 
 
+def validate_data(data, today=None, gates_path=None):
+    """Validate an already-loaded config mapping and return error messages."""
+    if today is None:
+        today = date.today()
+    errors = []
+    review_days = _load_review_days(gates_path, errors)
+    _walk(data or {}, "", review_days, today, errors)
+    return errors
+
+
 def validate_config(path, today=None, gates_path=None):
     """Validate a config file and return a list of error messages.
 
@@ -193,20 +203,14 @@ def validate_config(path, today=None, gates_path=None):
     stay deterministic; it defaults to ``date.today()``. When ``gates_path``
     is None, ``gates.yaml`` in the same directory as ``path`` is used.
     """
-    if today is None:
-        today = date.today()
-
     path = Path(path)
-    errors = []
     data = _load(path) or {}
 
     if gates_path is None:
         candidate = path.parent / "gates.yaml"
         gates_path = candidate if candidate.is_file() else None
 
-    review_days = _load_review_days(gates_path, errors)
-    _walk(data, "", review_days, today, errors)
-    return errors
+    return validate_data(data, today=today, gates_path=gates_path)
 
 
 def main(argv=None):

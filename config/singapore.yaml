@@ -12,6 +12,50 @@ tariff_per_kwh:
   source: "SP Group Q4 2026 regulated electricity tariff, before GST"
   effective_date: "2026-10-01"
 
+
+pv:
+  capex_per_kwp:              # SGD per kWp installed
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  annual_generation_kwh_per_kwp:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  self_consumption_share:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  export_credit_per_kwh:
+    value: {low: , base: , high: }
+    source: ""
+    effective_date: ""
+  roof_m2_per_kwp:
+    value:
+    source: ""
+    effective_date: ""
+  export_allowed:
+    value:            # true or false
+    source: ""
+    effective_date: ""
+  annual_opex_per_kwp:
+    value:
+    source: ""
+    effective_date: ""
+  loan_to_cost:
+    value:
+    source: ""
+    effective_date: ""
+  interest_rate:
+    value:
+    source: ""
+    effective_date: ""
+  tenor_years:
+    value:
+    source: ""
+    effective_date: ""
+
+
 # Financing option catalogue.
 # Add one entry per option; each entry must have value, source, effective_date.
 # Example shape (do not fill until sourced):
@@ -21,14 +65,61 @@ tariff_per_kwh:
 #     source:
 #     effective_date:
 financing:
-  efs_working_capital:
+  efs_green_fixed_assets:
     value:
+      provider: "EFS-Green participating FIs (DBS, OCBC, UOB, HSBC, Maybank, Standard Chartered, CIMB)"
+      type: green_labelled
       currency: SGD
-      max_amount: 500000
-      max_tenor_years: 5
-      interest_rate: null
-      local_shareholding_min: 0.30
-      max_sme_revenue: 100000000
-      max_sme_employees: 200
-    source: "Enterprise Singapore EFS SME Working Capital Loan"
-    effective_date: "2026-09-01"
+      max_amount: 50000000            # per borrower group, across all EFS facilities
+      max_financing_share: 0.8        # FOUNDER ASSUMPTION, not published
+      max_tenor_years: 15
+      interest_rate: 0.06             # PROXY: DBS "from 6% p.a."; EFS rates are set by each FI
+      rate_basis: proxy
+      promo_rate: 0.06
+      promo_months: 0
+      upfront_fee_share: 0
+      annual_fee_share: 0
+      referral_fee_to_us_share: 0
+      eligibility:
+        max_sme_revenue: 500000000    # group annual sales turnover
+        max_sme_employees: 0          # 0 = no limit
+        sme_size_test: either
+        local_shareholding_min: 0.30
+        allowed_project_types: [rooftop_pv, energy_efficiency]
+        requires_guaranteed_savings: false
+        other_criteria:
+          - "Must meet EFS-Green Qualifying Green Sectors and Activities and Qualifying Borrower Types (check current list)"
+          - "Loan must be structured as a Green Loan under the participating FI's framework"
+          - "Subject to the participating FI's credit approval"
+          - "Interest rate is a proxy, not a bank quote; arrangement and other fees are not published, so total cost excludes them"
+    source: "EnterpriseSG EFS-Green page https://enterprisesg.gov.sg/EFS-Green (loan parameters, 70% risk-share, eligibility); rate proxy from https://www.dbs.com.sg/sme/business-loan.page; max_financing_share is a founder assumption"
+    effective_date: "2026-12-15"
+
+  efs_sme_fixed_assets:
+    value:
+      provider: "EFS participating FIs"
+      type: government_backed_ordinary
+      currency: SGD
+      max_amount: 30000000
+      max_financing_share: 0.8        # FOUNDER ASSUMPTION, not published
+      max_tenor_years: 15
+      interest_rate: 0.06             # PROXY: DBS "from 6% p.a."
+      rate_basis: proxy
+      promo_rate: 0.06
+      promo_months: 0
+      upfront_fee_share: 0
+      annual_fee_share: 0
+      referral_fee_to_us_share: 0
+      eligibility:
+        max_sme_revenue: 100000000
+        max_sme_employees: 200
+        sme_size_test: either         # scheme defines an SME as meeting either limit
+        local_shareholding_min: 0.30
+        allowed_project_types: [rooftop_pv, energy_efficiency]
+        requires_guaranteed_savings: false
+        other_criteria:
+          - "Subject to the participating FI's credit approval"
+          - "Interest rate is a proxy, not a bank quote; fees not published"
+          - "Loan cap conflicts across sources (S$30m page vs 2026 factsheet); irrelevant at SME project size but re-check"
+    source: "EnterpriseSG EFS-SME Fixed Assets page https://enterprisesg.gov.sg/financial-support/enterprise-financing-scheme---sme-fixed-assets; 50% risk-share; rate proxy from DBS business loan page; max_financing_share is a founder assumption"
+    effective_date: "2026-12-15"

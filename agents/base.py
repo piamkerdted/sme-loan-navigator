@@ -131,6 +131,7 @@ MOCK_FIXTURES = {
             "ranges": {},
             "figures": [],
             "assumptions": [],
+            "verdict": "",
             "notes": "mock fixture",
         },
     },
