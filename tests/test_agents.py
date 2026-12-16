@@ -38,7 +38,6 @@ AGENT_CASES = [
     (qa_redteam.QARedteamAgent(), qa_redteam.QARedteamInput(mode="qa")),
     (savings.SavingsAgent(), savings.SavingsInput()),
     (financing.FinancingAgent(), financing.FinancingInput()),
-    (reporter.ReporterAgent(), reporter.ReporterInput()),
 ]
 
 
@@ -79,12 +78,17 @@ def test_disallowed_tool_is_rejected(tmp_path):
 def test_lessons_are_loaded_into_prompt(tmp_path, monkeypatch):
     lessons_dir = tmp_path / "lessons"
     lessons_dir.mkdir()
-    (lessons_dir / "savings.md").write_text("LESSON-XYZ payback caution", encoding="utf-8")
+    (lessons_dir / "savings.md").write_text(
+        "<!-- lesson:id=lesson_1; status=approved; agent=savings; corrections=corr_0001 -->\n"
+        "LESSON-XYZ payback caution\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(base, "LESSONS_DIR", lessons_dir)
 
-    prompt, loaded = base.load_prompt("savings")
+    prompt, loaded, lesson_ids = base.load_prompt("savings")
     assert loaded is True
     assert "LESSON-XYZ" in prompt
+    assert lesson_ids == ["lesson_1"]
 
     log = make_log()
     ctx = make_ctx(tmp_path)

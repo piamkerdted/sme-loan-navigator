@@ -24,3 +24,19 @@ def run_case(case_dir, market, mock_llm=False, owner_answers=None):
     return _run_case(
         case_dir, market, mock_llm=mock_llm, owner_answers=owner_answers
     )
+
+
+def review_run(run_dir, approve=False, reject=False, reason="", edit=None, export_pdf=False, show=False):
+    """Thin wrapper for founder review actions."""
+    import review as review_mod
+
+    result = {}
+    if show or not (approve or reject or edit):
+        result["summary"] = review_mod.review_summary(run_dir)
+    if edit:
+        result["correction"] = review_mod.edit_run_field(run_dir, **edit)
+    if reject:
+        result["review"] = review_mod.reject_run(run_dir, reason=reason)
+    if approve:
+        result["review"] = review_mod.approve_run(run_dir, export_pdf=export_pdf)
+    return result

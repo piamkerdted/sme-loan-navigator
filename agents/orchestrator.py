@@ -315,6 +315,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
 
         savings_payload = asdict(savings_response)
         savings_verdict = str(savings_payload.get("verdict") or "").strip().lower()
+        financing_out = None
         if savings_verdict == "recommended":
             financing_out = FinancingAgent().run(
                 FinancingInput(
@@ -353,34 +354,90 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             financing_out = FinancingOutput(notes="Skipped because savings verdict is not recommended.")
             flow.append("financing:skipped")
 
-        _founder_trace(
+        # Reporter drafts (deterministic, traceable). Nothing is released yet.
+        synthetic = False
+        owner_info_path = case_dir / "owner_info.yaml"
+        if owner_info_path.is_file():
+            owner = yaml.safe_load(owner_info_path.read_text(encoding="utf-8")) or {}
+            synthetic = bool(owner.get("synthetic"))
+        run_log_dict = run_log.to_dict()
+        reporter_out = ReporterAgent().run(
+            ReporterInput(run_log=run_log_dict, synthetic=synthetic),
             run_log,
-            {
-                "qa_flags": qa_out.flags,
-                "challenge_flags": challenge_out.flags,
-            },
-            "pending",
-            {
-                "financing_claims": financing_out.verdicts,
-                "verdict": "pending founder review",
-                "flow": flow,
-            },
-        )
-        flow.append("founder_review")
-
-        ReporterAgent().run(
-            ReporterInput(pack={}), run_log, ctx
+            ctx,
         )
         flow.append("reporter")
 
-        run_log.status = "completed"
-        _orchestrator_trace(run_log, ctx, run_inputs, "completed", flow)
+        # Founder review gate: collect escalation/QA/challenge/financing/proxy signals.
+        escalation_flags = []
+        open_qa_flags = []
+        challenge_summary = []
+        for t in run_log.traces:
+            if t.agent != "qa_redteam":
+                continue
+            mode = (t.inputs or {}).get("mode")
+            out = t.output or {}
+            flags = out.get("flags") or []
+            if mode == "challenge":
+                challenge_summary.extend(flags)
+            else:
+                for flag in flags:
+                    if isinstance(flag, dict):
+                        if not flag.get("resolved", False):
+                            open_qa_flags.append(flag)
+                        if flag.get("severity") in ("blocker", "escalation") or flag.get("type") == "escalation":
+                            escalation_flags.append(flag)
+        # include challenge flags as escalation context too when severe
+        for flag in challenge_summary:
+            if isinstance(flag, dict) and flag.get("severity") in ("blocker", "escalation"):
+                escalation_flags.append(flag)
+
+        financing_payload = asdict(financing_out) if hasattr(financing_out, "__dataclass_fields__") else (financing_out or {})
+        financing_verdicts = []
+        proxy_values = []
+        for opt in (financing_payload.get("options") or []):
+            if not isinstance(opt, dict):
+                continue
+            financing_verdicts.append({
+                "option_name": opt.get("option_name"),
+                "verdict": opt.get("verdict"),
+                "unmet_criteria": ((opt.get("eligibility") or {}).get("unmet") or []),
+                "unknown_criteria": ((opt.get("eligibility") or {}).get("unknown") or []),
+                "source": opt.get("source"),
+                "effective_date": opt.get("effective_date"),
+                "verified_on": opt.get("verified_on"),
+            })
+        # proxy values from config/catalogue text in traces
+        raw = json.dumps(run_log_dict).lower()
+        if '"rate_basis"' in raw and '"proxy"' in raw:
+            proxy_values.append({"field": "financing.*.rate_basis", "value": "proxy", "note": "Proxy/placeholder rate; confirm with lender."})
+
+        run_log.status = "pending_review"
+        _founder_trace(
+            run_log,
+            {"flow": flow},
+            "pending_review",
+            {
+                "verdict": "pending founder review",
+                "flow": flow,
+                "escalation_flags": escalation_flags,
+                "open_qa_flags": open_qa_flags,
+                "challenge_response": challenge_summary,
+                "financing_verdicts": financing_verdicts,
+                "proxy_values": proxy_values,
+                "drafts": {
+                    "owner_summary": asdict(reporter_out).get("owner_summary_draft"),
+                    "application_pack": asdict(reporter_out).get("application_pack_draft"),
+                },
+                "release_blocked_until_approval": True,
+            },
+        )
+        _orchestrator_trace(run_log, ctx, run_inputs, "pending_review", flow)
+        _write_log(run_dir, run_log)
+        return str(run_dir)
     except Exception as exc:
         run_log.status = "failed"
         _orchestrator_trace(run_log, ctx, run_inputs, "failed", flow)
         run_log.traces[-1].output["error"] = str(exc)
         _write_log(run_dir, run_log)
         raise
-
-    _write_log(run_dir, run_log)
-    return str(run_dir)

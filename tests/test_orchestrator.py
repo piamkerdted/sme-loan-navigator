@@ -71,7 +71,7 @@ def test_run_case_creates_folder_and_log(tmp_path, monkeypatch):
     assert Path(run_path).name.endswith(f"_{case_dir.name}_run1")
 
     log = read_log(run_path)
-    assert log["status"] == "completed"
+    assert log["status"] == "pending_review"
     assert log["mock_llm"] is True
     assert log["case"] == case_dir.name
 
@@ -83,13 +83,17 @@ def test_run_case_creates_folder_and_log(tmp_path, monkeypatch):
         "qa_redteam",
         "savings",
         "financing",
-        "founder_review",
         "reporter",
+        "founder_review",
         "orchestrator",
     ]
     financing = next(t for t in log["traces"] if t["agent"] == "financing")
     assert financing["status"] == "skipped"
     assert financing["output"]["savings_verdict"] in (None, "", "not recommended", "needs more data", "not recommended now")
+    assert (Path(run_path) / "draft" / "owner_summary.md").is_file()
+    assert (Path(run_path) / "draft" / "application_pack.md").is_file()
+    assert not (Path(run_path) / "owner_summary.md").exists()
+    assert not (Path(run_path) / "application_pack.md").exists()
 
 
 def test_second_run_increments(tmp_path, monkeypatch):
@@ -234,7 +238,7 @@ def test_supplied_owner_answers_skip_question_loop(tmp_path, monkeypatch):
     log = read_log(run_path)
 
     assert calls["qa"] == 1
-    assert log["status"] == "completed"
+    assert log["status"] == "pending_review"
     assert "qa_redteam:owner_round" not in log["traces"][-1]["output"]["flow"]
 
 

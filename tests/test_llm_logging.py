@@ -37,7 +37,7 @@ def test_llm_calls_logged_in_run_log(tmp_path, monkeypatch):
     log = json.loads((orchestrator.Path(run_path) / "run_log.json").read_text(encoding="utf-8"))
     assert "llm_calls" in log
     # Financing is skipped unless savings verdict is "recommended".
-    # Savings response pass adds one LLM call.
+    # Savings response pass adds one LLM call. Reporter is deterministic.
     assert len(log["llm_calls"]) >= 6
     for call in log["llm_calls"]:
         assert "prompt_tokens" in call

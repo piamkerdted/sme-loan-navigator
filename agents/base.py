@@ -461,22 +461,34 @@ def call_llm(agent, prompt, *, mock_llm, fixtures=None, attachments=None, run_lo
 
 
 def load_prompt(agent):
-    """Return (prompt_text, lessons_loaded) for an agent.
+    """Return (prompt_text, lessons_loaded, lesson_ids_loaded) for an agent.
 
-    The base prompt is prompts/<agent>.md. If lessons/<agent>.md exists it is
-    appended to the prompt.
+    The base prompt is prompts/<agent>.md. Only approved lessons from
+    lessons/<agent>.md are appended, capped at 10.
     """
     prompt_path = PROMPTS_DIR / f"{agent}.md"
     if not prompt_path.is_file():
         raise FileNotFoundError(f"prompt not found: {prompt_path}")
     parts = [prompt_path.read_text(encoding="utf-8").strip()]
 
-    lesson_path = LESSONS_DIR / f"{agent}.md"
-    lessons_loaded = lesson_path.is_file()
+    lesson_ids: list[str] = []
+    lesson_text = ""
+    try:
+        from lessons_store import load_approved_lessons, read_lessons
+        # Only load approved lessons. If file has no structured blocks, treat as no approved lessons.
+        lesson_text, lesson_ids = load_approved_lessons(agent, LESSONS_DIR, cap=10)
+        if not lesson_text:
+            # If legacy plain-text lessons exist (no markers), do not auto-load them as approved.
+            blocks = read_lessons(agent, LESSONS_DIR)
+            if blocks:
+                lesson_text, lesson_ids = load_approved_lessons(agent, LESSONS_DIR, cap=10)
+    except Exception:
+        lesson_text, lesson_ids = "", []
+    lessons_loaded = bool(lesson_text)
     if lessons_loaded:
-        parts.append(lesson_path.read_text(encoding="utf-8").strip())
+        parts.append(lesson_text)
 
-    return "\n\n".join(p for p in parts if p), lessons_loaded
+    return "\n\n".join(p for p in parts if p), lessons_loaded, lesson_ids
 
 
 def call_tool(name, allowed, **kwargs):
@@ -538,15 +550,20 @@ class BaseAgent:
 
     def _invoke(self, inputs, run_log, ctx):
         started = now()
-        prompt, lessons_loaded = load_prompt(self.name)
+        prompt_info = load_prompt(self.name)
+        lesson_ids = []
+        if isinstance(prompt_info, tuple) and len(prompt_info) == 3:
+            prompt, lessons_loaded, lesson_ids = prompt_info
+        else:
+            prompt, lessons_loaded = prompt_info
         prompt = self.build_prompt(prompt, inputs, ctx)
         attachments = self.build_attachments(inputs, ctx)
         fixture = call_llm(self.name, prompt, mock_llm=ctx.mock_llm, attachments=attachments, run_log=run_log)
         llm_call = fixture.get("_llm_call")
         tool_calls = execute_tool_calls(fixture.get("tool_calls", []), self.allowed_tools)
-        return started, fixture, tool_calls, lessons_loaded, llm_call
+        return started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call
 
-    def _log(self, run_log, started, inputs, tool_calls, output, lessons_loaded, status="ok", llm_call=None):
+    def _log(self, run_log, started, inputs, tool_calls, output, lessons_loaded, status="ok", llm_call=None, lesson_ids=None):
         trace = AgentTrace(
             agent=self.name,
             status=status,
@@ -559,6 +576,8 @@ class BaseAgent:
             lessons_loaded=lessons_loaded,
             llm_calls=[llm_call] if llm_call else [],
         )
+        if lesson_ids:
+            trace.output["lesson_ids_loaded"] = list(lesson_ids)
         run_log.traces.append(trace)
         return trace
 
@@ -567,12 +586,12 @@ class BaseAgent:
             output, tool_calls=tool_calls, bill_evidence=self.bill_evidence(output)
         )
 
-    def _finalize(self, run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=None):
+    def _finalize(self, run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=None, lesson_ids=None):
         offenders = self.validate_output(output, tool_calls, llm_call=llm_call)
         status = "failed" if offenders else "ok"
         trace = self._log(
             run_log, started, inputs, tool_calls, output, lessons_loaded,
-            status=status, llm_call=llm_call,
+            status=status, llm_call=llm_call, lesson_ids=lesson_ids,
         )
         if offenders:
             trace.output["figure_trace_errors"] = offenders

@@ -35,7 +35,7 @@ class SavingsAgent(BaseAgent):
     allowed_tools = ("pv_model",)
 
     def run(self, inputs, run_log, ctx):
-        started, fixture, tool_calls, lessons_loaded, llm_call = self._invoke(inputs, run_log, ctx)
+        started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
         data = dict(fixture.get("output", {}))
         # Minimal response mode: preserve prior verdict/ranges when no model is run.
         if getattr(inputs, "mode", "model") == "respond":
@@ -53,4 +53,4 @@ class SavingsAgent(BaseAgent):
             verdict=str(data.get("verdict", "") or ""),
             notes=str(data.get("notes", "") or ""),
         )
-        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call)
+        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call, lesson_ids=lesson_ids)

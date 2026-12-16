@@ -262,7 +262,7 @@ class QARedteamAgent(BaseAgent):
         return str(path)
 
     def run(self, inputs, run_log, ctx):
-        started, fixture, tool_calls, lessons_loaded, llm_call = self._invoke(inputs, run_log, ctx)
+        started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
 
         intake_output = inputs.intake_output if isinstance(inputs.intake_output, dict) else {}
         provided = _normalize_tool_results(inputs.tool_results, intake_output)

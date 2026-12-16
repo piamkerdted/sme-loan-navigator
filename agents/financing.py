@@ -84,7 +84,7 @@ class FinancingAgent(BaseAgent):
     allowed_tools = ("compare_loans",)
 
     def run(self, inputs, run_log, ctx):
-        started, fixture, tool_calls, lessons_loaded, llm_call = self._invoke(inputs, run_log, ctx)
+        started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
 
         market = ctx.market
         savings = inputs.savings or {}
@@ -174,4 +174,4 @@ class FinancingAgent(BaseAgent):
             notes=notes,
             status=str(result.get("status") or ("error" if compare_call.get("status") != "ok" else "ok")),
         )
-        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call)
+        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call, lesson_ids=lesson_ids)

@@ -32,7 +32,7 @@ def test_agent_fails_run_on_untraceable_number(tmp_path, monkeypatch):
     (case_dir / "owner_info.yaml").write_text("synthetic: true\n", encoding="utf-8")
 
     def bad_run(self, inputs, run_log, ctx):
-        started, fixture, calls, lessons, llm_call = self._invoke(inputs, run_log, ctx)
+        started, fixture, calls, lessons, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
         out = QARedteamOutput(flags=[], notes="bad", owner_questions=[])
         offenders = self.validate_output(
             {"bad_number": 999, "flags": [], "notes": "bad", "owner_questions": []},
@@ -41,7 +41,7 @@ def test_agent_fails_run_on_untraceable_number(tmp_path, monkeypatch):
         if offenders:
             trace = self._log(
                 run_log, started, inputs, calls, {"bad_number": 999, "flags": [], "notes": "bad", "owner_questions": []},
-                lessons, status="failed", llm_call=llm_call,
+                lessons, status="failed", llm_call=llm_call, lesson_ids=lesson_ids,
             )
             trace.output["figure_trace_errors"] = offenders
             raise base.FigureTraceError(f"Figure-trace check failed for agent '{self.name}': untraceable numbers in output: {offenders}")

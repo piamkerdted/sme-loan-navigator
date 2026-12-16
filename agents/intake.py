@@ -161,7 +161,7 @@ class IntakeAgent(BaseAgent):
         )
 
     def run(self, inputs, run_log, ctx):
-        started, fixture, tool_calls, lessons_loaded, llm_call = self._invoke(inputs, run_log, ctx)
+        started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
 
         data = dict(fixture.get("output", {}))
         case_dir = Path(inputs.case_dir)
@@ -227,4 +227,4 @@ class IntakeAgent(BaseAgent):
             notes=notes,
         )
 
-        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call)
+        return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call, lesson_ids=lesson_ids)
