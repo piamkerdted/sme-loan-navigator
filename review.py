@@ -109,6 +109,7 @@ def approve_run(run_dir: str | Path, export_pdf: bool = False) -> dict:
         _export_pdf(owner_final, pdf_path)
 
     run_log["status"] = "approved"
+    (run_dir / "status.json").write_text(json.dumps({"status": "ready", "current_agent": "founder_review", "message": "Your results are ready."}, indent=2) + "\n", encoding="utf-8")
     run_log.setdefault("review", {})
     run_log["review"].update({
         "decision": "approved",
@@ -141,6 +142,7 @@ def reject_run(run_dir: str | Path, reason: str) -> dict:
     if run_log.get("status") not in ("pending_review", "blocked"):
         raise ValueError(f"Run cannot be rejected from status: {run_log.get('status')}")
     run_log["status"] = "rejected"
+    (run_dir / "status.json").write_text(json.dumps({"status": "rejected", "current_agent": "founder_review", "message": "A reviewer could not approve this result.", "reason": reason}, indent=2) + "\n", encoding="utf-8")
     run_log.setdefault("review", {})
     run_log["review"].update({
         "decision": "rejected",

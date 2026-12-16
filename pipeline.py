@@ -9,7 +9,7 @@ from __future__ import annotations
 from agents.orchestrator import run_case as _run_case
 
 
-def run_case(case_dir, market, mock_llm=False, owner_answers=None):
+def run_case(case_dir, market, mock_llm=False, owner_answers=None, progress_callback=None, pause_for_input=False):
     """Run a case end to end and return the created run folder path.
 
     Args:
@@ -17,12 +17,21 @@ def run_case(case_dir, market, mock_llm=False, owner_answers=None):
         market: Market name, e.g. "singapore" or "thailand".
         mock_llm: When True, LLM calls return fixtures instead of the API.
         owner_answers: Optional dict of owner answers keyed by question ID.
+        progress_callback: Optional callable(agent, state).
 
     Returns:
         str path to the run folder under runs/.
     """
+    import os
+    if str(os.environ.get("APP_MOCK_LLM", "")).strip() == "1":
+        mock_llm = True
     return _run_case(
-        case_dir, market, mock_llm=mock_llm, owner_answers=owner_answers
+        case_dir,
+        market,
+        mock_llm=mock_llm,
+        owner_answers=owner_answers,
+        progress_callback=progress_callback,
+        pause_for_input=pause_for_input,
     )
 
 

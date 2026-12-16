@@ -83,6 +83,25 @@ def _write_log(run_dir, run_log):
     )
 
 
+def _write_status(run_dir: Path, *, status: str, current_agent: str = "", message: str = ""):
+    payload = {
+        "status": status,
+        "current_agent": current_agent,
+        "message": message,
+    }
+    (run_dir / "status.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _progress(progress_callback, agent: str, state: str):
+    if progress_callback is None:
+        return
+    try:
+        progress_callback(agent, state)
+    except Exception:
+        # UI progress must not break the run.
+        return
+
+
 def _question_id(question: Any, index: int = 0) -> str:
     if isinstance(question, dict):
         value = question.get("id")
@@ -174,11 +193,12 @@ def _block_run(run_dir, run_log, ctx, inputs, flow, reason, *, founder_status="b
         "blocked",
         flow,
     )
+    _write_status(run_dir, status="blocked", current_agent="orchestrator", message="We need more information before we can finish this check. Please see the missing details below.")
     _write_log(run_dir, run_log)
     return str(run_dir)
 
 
-def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
+def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, progress_callback=None, pause_for_input=False):
     case_dir = Path(case_dir)
     if not case_dir.is_dir():
         raise FileNotFoundError(f"case directory not found: {case_dir}")
@@ -205,6 +225,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
         gates=gates,
     )
 
+    pause_for_input = bool(pause_for_input)
     run_inputs = {
         "case_dir": str(case_dir),
         "market": market,
@@ -217,15 +238,19 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
         run_log.status = "blocked"
         _orchestrator_trace(run_log, ctx, run_inputs, "blocked", [])
         run_log.traces[-1].output["missing_gates"] = missing
+        _write_status(run_dir, status="blocked", current_agent="orchestrator", message="Setup is incomplete. A team member needs to finish setup before this can run.")
         _write_log(run_dir, run_log)
         return str(run_dir)
 
     flow = []
     try:
+        _write_status(run_dir, status="processing", current_agent="intake", message="Starting your check.")
+        _progress(progress_callback, "intake", "running")
         intake_out = IntakeAgent().run(
             IntakeInput(case_dir=str(case_dir), market=market), run_log, ctx
         )
         flow.append("intake")
+        _progress(progress_callback, "intake", "done")
 
         intake_payload = asdict(intake_out)
         tool_results = [
@@ -237,10 +262,12 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             "gates": gates,
         }
 
+        _progress(progress_callback, "qa_redteam:qa", "running")
         qa_out = QARedteamAgent().run(
             QARedteamInput(mode="qa", **qa_context), run_log, ctx
         )
         flow.append("qa_redteam:qa")
+        _progress(progress_callback, "qa_redteam:qa", "done")
 
         completeness_problem = _completeness_flag(qa_out)
         if completeness_problem or qa_out.blocked:
@@ -251,9 +278,48 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
         cap = int(gates["max_owner_question_rounds"])
         unanswered = _unanswered_questions(qa_out.owner_questions, owner_answers)
 
-        while unanswered and rounds < cap:
-            answers = _ask_owner(unanswered, owner_answers)
-            owner_answers.update(answers)
+        while unanswered:
+            if rounds >= cap:
+                break
+            qids = [_question_id(q, i) for i, q in enumerate(unanswered)]
+            provided = {qid: owner_answers.get(qid) for qid in qids if not _is_blank(owner_answers.get(qid))}
+            if not provided:
+                if pause_for_input:
+                    (run_dir / "owner_questions.json").write_text(
+                        json.dumps({"questions": unanswered, "round": rounds, "max_rounds": cap}, indent=2) + "\n",
+                        encoding="utf-8",
+                    )
+                    run_log.status = "needs_input"
+                    _orchestrator_trace(run_log, ctx, {**run_inputs, "needs_input": True}, "needs_input", flow)
+                    _write_status(run_dir, status="needs_input", current_agent="qa_redteam:qa", message="We need a few more details from you before we can continue.")
+                    _write_log(run_dir, run_log)
+                    return str(run_dir)
+                answers = _ask_owner(unanswered, owner_answers)
+                owner_answers.update(answers)
+                if not any(not _is_blank(answers.get(_question_id(q, i))) for i, q in enumerate(unanswered)):
+                    # No new answers available in non-interactive mode; count round and re-check.
+                    rounds += 1
+                    _progress(progress_callback, "qa_redteam:qa", "running")
+                    qa_out = QARedteamAgent().run(
+                        QARedteamInput(
+                            mode="qa",
+                            owner_answers=owner_answers,
+                            **qa_context,
+                        ),
+                        run_log,
+                        ctx,
+                    )
+                    flow.append("qa_redteam:owner_round")
+                    _progress(progress_callback, "qa_redteam:qa", "done")
+                    completeness_problem = _completeness_flag(qa_out)
+                    if completeness_problem or qa_out.blocked:
+                        reason = completeness_problem or _first_blocker(qa_out) or {"type": "qa_blocked"}
+                        return _block_run(run_dir, run_log, ctx, run_inputs, flow, reason)
+                    unanswered = _unanswered_questions(qa_out.owner_questions, owner_answers)
+                    continue
+
+            rounds += 1
+            _progress(progress_callback, "qa_redteam:qa", "running")
             qa_out = QARedteamAgent().run(
                 QARedteamInput(
                     mode="qa",
@@ -263,8 +329,8 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
                 run_log,
                 ctx,
             )
-            rounds += 1
             flow.append("qa_redteam:owner_round")
+            _progress(progress_callback, "qa_redteam:qa", "done")
 
             completeness_problem = _completeness_flag(qa_out)
             if completeness_problem or qa_out.blocked:
@@ -289,16 +355,21 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
                 verdict="escalated to founder",
             )
 
+        _progress(progress_callback, "savings", "running")
         savings_out = SavingsAgent().run(
             SavingsInput(baseline={}), run_log, ctx
         )
         flow.append("savings")
+        _progress(progress_callback, "savings", "done")
 
+        _progress(progress_callback, "qa_redteam:challenge", "running")
         challenge_out = QARedteamAgent().run(
             QARedteamInput(mode="challenge", gates=gates, savings_output=asdict(savings_out)), run_log, ctx
         )
         flow.append("qa_redteam:challenge")
+        _progress(progress_callback, "qa_redteam:challenge", "done")
 
+        _progress(progress_callback, "savings", "running")
         savings_response = SavingsAgent().run(
             SavingsInput(
                 baseline=intake_payload.get("monthly_summary") or {},
@@ -312,11 +383,13 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             ctx,
         )
         flow.append("savings:response")
+        _progress(progress_callback, "savings", "done")
 
         savings_payload = asdict(savings_response)
         savings_verdict = str(savings_payload.get("verdict") or "").strip().lower()
         financing_out = None
         if savings_verdict == "recommended":
+            _progress(progress_callback, "financing", "running")
             financing_out = FinancingAgent().run(
                 FinancingInput(
                     savings=savings_payload,
@@ -328,6 +401,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
                 ctx,
             )
             flow.append("financing")
+            _progress(progress_callback, "financing", "done")
         else:
             run_log.traces.append(
                 AgentTrace(
@@ -353,6 +427,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             from .financing import FinancingOutput
             financing_out = FinancingOutput(notes="Skipped because savings verdict is not recommended.")
             flow.append("financing:skipped")
+            _progress(progress_callback, "financing", "done")
 
         # Reporter drafts (deterministic, traceable). Nothing is released yet.
         synthetic = False
@@ -361,12 +436,14 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             owner = yaml.safe_load(owner_info_path.read_text(encoding="utf-8")) or {}
             synthetic = bool(owner.get("synthetic"))
         run_log_dict = run_log.to_dict()
+        _progress(progress_callback, "reporter", "running")
         reporter_out = ReporterAgent().run(
             ReporterInput(run_log=run_log_dict, synthetic=synthetic),
             run_log,
             ctx,
         )
         flow.append("reporter")
+        _progress(progress_callback, "reporter", "done")
 
         # Founder review gate: collect escalation/QA/challenge/financing/proxy signals.
         escalation_flags = []
@@ -433,11 +510,13 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None):
             },
         )
         _orchestrator_trace(run_log, ctx, run_inputs, "pending_review", flow)
+        _write_status(run_dir, status="pending_review", current_agent="founder_review", message="A reviewer is checking your results.")
         _write_log(run_dir, run_log)
         return str(run_dir)
     except Exception as exc:
         run_log.status = "failed"
         _orchestrator_trace(run_log, ctx, run_inputs, "failed", flow)
         run_log.traces[-1].output["error"] = str(exc)
+        _write_status(run_dir, status="error", current_agent="orchestrator", message="Something went wrong while preparing your results. Please try again.")
         _write_log(run_dir, run_log)
         raise

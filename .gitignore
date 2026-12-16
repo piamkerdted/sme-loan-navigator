@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local environment
+.env
+.env.*
+
+# Run outputs (keep sample run folder only)
+runs/*
+!runs/.gitkeep
+!runs/sample_run/
+!runs/sample_run/**
+
+# Real/local case data
+cases/real/
+raw_bills/
+
+# Temporary app uploads
+.tmp_uploads/

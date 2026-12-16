@@ -1,3 +1,4 @@
 PyYAML
 pytest
 reportlab==4.0.9
+streamlit
