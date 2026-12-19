@@ -2,10 +2,11 @@
 # Every entry requires value, source and effective_date.
 # Values are intentionally blank until sourced; do not invent numbers.
 
-grid_factor_kwh:
+grid_factor_kwh:            # unit: kg CO2 per kWh
   value: 0.402
-  source: "NCCS Singapore Climate Action - Power, citing EMA"
+  source: "NCCS Singapore Climate Action - Power, citing EMA; EMA Singapore Energy Statistics Ch.2"
   effective_date: "2024-01-01"
+  verified_on: "2026-12-16"
 
 tariff_per_kwh:
   value: 0.2859
@@ -14,46 +15,55 @@ tariff_per_kwh:
 
 
 pv:
-  capex_per_kwp:              # SGD per kWp installed
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  annual_generation_kwh_per_kwp:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  self_consumption_share:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  export_credit_per_kwh:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
   roof_m2_per_kwp:
-    value:
-    source: ""
-    effective_date: ""
+    value: 7
+    source: "Founder assumption: roof area per kWp including module spacing and access; confirm with an installer"
+    effective_date: "2026-12-16"
+
+  capex_per_kwp:             # SGD per kWp installed
+    value: {low: 900, base: 1100, high: 1400}
+    source: "Founder estimate informed by EMA (industrial ~S$1,000/kWp at 1,000 kWp, up to S$1,600/kWp for small systems, Mar 2026 factsheet) and installer-quoted S$600-1,200/kWp for commercial (Rezeca); replace with installer quotes"
+    effective_date: "2026-12-16"
+
+  annual_generation_kwh_per_kwp:
+    value: {low: 1100, base: 1250, high: 1500}
+    source: "Founder estimate between installer-published yields (~1,100 kWh/kWp reference yield, Rezeca; ~1,500 kWh/kWp, Trexon); no independent source found"
+    effective_date: "2026-12-16"
+
+  self_consumption_share:    # share of PV output used on site, 0 to 1
+    value: {low: 0.70, base: 0.85, high: 0.95}
+    source: "Founder assumption: factory with daytime weekday load; lower bound allows for weekend and shutdown exports"
+    effective_date: "2026-12-16"
+
   export_allowed:
-    value:            # true or false
-    source: ""
-    effective_date: ""
-  annual_opex_per_kwp:
-    value:
-    source: ""
-    effective_date: ""
+    value: true
+    source: "EMA solar FAQs and Bird & Bird 2024 note: exports are paid via SCT (non-contestable consumers) or ECIS (contestable consumers)"
+    effective_date: "2026-12-16"
+
+  export_credit_per_kwh:     # SGD per kWh, proxy from wholesale price
+    value: {low: 0.117, base: 0.163, high: 0.236}
+    source: "Proxy from EMA average monthly USEP: 2025 average S$116.6/MWh (low), 2024 average S$163.2/MWh (base), Jan-Nov 2026 average S$235.9/MWh (high); my arithmetic on EMA data. SCT pays tariff minus grid charges instead; check which applies"
+    effective_date: "2026-12-16"
+
+  annual_opex_per_kwp:       # SGD per kWp per year
+    value: 14
+    source: "About 1.3% of base capex, within the 1-1.45% range in the EMA/BCA solar FAQ (2021); confirm with a maintenance quote"
+    effective_date: "2026-12-16"
+
   loan_to_cost:
-    value:
-    source: ""
-    effective_date: ""
+    value: 0.8
+    source: "Founder assumption, same as the EFS-Green catalogue entry; replace with a bank quote"
+    effective_date: "2026-12-16"
+
   interest_rate:
-    value:
-    source: ""
-    effective_date: ""
+    value: 0.06
+    source: "Proxy: DBS business loan 'from 6% p.a.'; EFS interest rates are set by each participating bank"
+    effective_date: "2026-12-16"
+
   tenor_years:
-    value:
-    source: ""
-    effective_date: ""
+    value: 10
+    source: "Founder assumption, inside the 15-year maximum for EFS-Green fixed assets loans"
+    effective_date: "2026-12-16"
 
 
 # Financing option catalogue.
