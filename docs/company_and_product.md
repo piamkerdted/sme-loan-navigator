@@ -6,9 +6,9 @@
 
 ## Company
 
-Enercred is an AI-native financial technology company. Its product helps SMEs
-in Southeast Asia turn electricity data into a solar savings case, a financing
-comparison, and a lender-ready pack.
+Enercred is an AI-native company prototype. A team of agents reads a small business's electricity bills, sizes a rooftop solar project, stress-tests the savings, compares financing routes, and hands a lender-ready pack to a human founder for approval. The customer sees nothing until the founder approves.
+
+
 
 The company is a prototype built for the AICoding in Finance final project.
 It runs locally and uses synthetic data.
