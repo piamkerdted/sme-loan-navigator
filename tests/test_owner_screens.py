@@ -54,6 +54,25 @@ class FakeSt:
     def write(self, text, *args, **kwargs):
         self.written.append(str(text))
 
+    def success(self, text, *args, **kwargs):
+        self.written.append(str(text))
+
+    def subheader(self, text, *args, **kwargs):
+        self.written.append(str(text))
+
+    def markdown(self, text, *args, **kwargs):
+        self.written.append(str(text))
+
+    def table(self, data, *args, **kwargs):
+        self.written.append(str(data))
+
+    def button(self, label, *args, **kwargs):
+        self.buttons.append(str(label))
+        return False
+
+    def download_button(self, label, *args, **kwargs):
+        self.buttons.append(str(label))
+
     def form(self, *args, **kwargs):
         return FakeForm()
 
@@ -238,3 +257,116 @@ def test_needs_input_run_carries_duplicate_note_and_synthetic_label(tmp_path, mo
         expected += kwh(record)
     assert totals == pytest.approx(expected)
     assert totals != pytest.approx(expected + kwh(excluded[0]))
+
+
+def _write_review_run(run_dir: Path, *, status: str = "pending_review", founder: dict | None = None,
+                      financing: dict | None = None) -> Path:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    traces = [
+        {
+            "agent": "savings",
+            "status": "ok",
+            "inputs": {"mode": "model"},
+            "output": {
+                "verdict": "not recommended now",
+                "ranges": {},
+                "gate_results": {"max_savings_range_width": {"actual": 0.6, "limit": 0.5, "pass": False}},
+            },
+        },
+        {
+            "agent": "qa_redteam",
+            "status": "ok",
+            "inputs": {"mode": "challenge"},
+            "output": {
+                "challenges": [{"id": "c1", "type": "savings_range_width", "message": "CHALLENGE TEXT"}],
+            },
+        },
+        {
+            "agent": "founder_review",
+            "status": status,
+            "output": founder or {
+                "savings_verdict": "not recommended now",
+                "savings_reasons": ["REASON TEXT"],
+                "challenge_response": [{"message": "CHALLENGE TEXT", "response": "RESPONSE TEXT"}],
+                "stage_skips": [{"stage": "financing", "reason": "SKIP TEXT"}],
+            },
+        },
+    ]
+    if financing is not None:
+        traces.append({"agent": "financing", "status": "ok", "output": financing})
+    web_support.write_json(run_dir / "run_log.json", {
+        "run_id": run_dir.name,
+        "case": "case",
+        "market": "singapore",
+        "status": status,
+        "traces": traces,
+    })
+    return run_dir
+
+
+def test_pending_review_owner_page_has_no_verdict_or_challenge_text(tmp_path, monkeypatch):
+    run_dir = _write_review_run(tmp_path / "run")
+    st = FakeSt()
+    monkeypatch.setattr(app, "st", st)
+
+    app._render_pending_review(str(run_dir))
+
+    rendered = "\n".join(st.written).lower()
+    assert "a reviewer is checking your results." in rendered
+    for leaked in ("not recommended", "reason text", "challenge text", "response text", "skip text", "skipped"):
+        assert leaked not in rendered
+    assert st.buttons == ["Refresh"]
+
+
+def test_ready_owner_page_shows_only_approved_content(tmp_path, monkeypatch):
+    run_dir = _write_review_run(
+        tmp_path / "run",
+        status="ready",
+        founder={
+            "challenge_response": [{"message": "CHALLENGE TEXT", "response": "RESPONSE TEXT"}],
+            "stage_skips": [{"stage": "financing", "reason": "SKIP TEXT"}],
+        },
+        financing={
+            "options": [{
+                "option_name": "Green option",
+                "type": "green_labelled",
+                "verdict": "likely",
+                "scenarios": {
+                    "low": {"total_cost_to_sme": 10.0},
+                    "base": {"total_cost_to_sme": 12.0},
+                    "high": {"total_cost_to_sme": 14.0},
+                },
+                "eligibility": {"unknown": []},
+            }],
+        },
+    )
+    (run_dir / "owner_summary.md").write_text("FINAL SUMMARY\n", encoding="utf-8")
+    (run_dir / "application_pack.md").write_text("FINAL PACK\n", encoding="utf-8")
+    (run_dir / "draft").mkdir()
+    (run_dir / "draft" / "owner_summary.md").write_text("DRAFT SECRET\n", encoding="utf-8")
+
+    st = FakeSt()
+    monkeypatch.setattr(app, "st", st)
+
+    app._render_ready(str(run_dir))
+
+    rendered = "\n".join(st.written)
+    assert "FINAL SUMMARY" in rendered
+    assert "Green option" in rendered
+    for leaked in ("DRAFT SECRET", "CHALLENGE TEXT", "RESPONSE TEXT", "SKIP TEXT", "Skipped"):
+        assert leaked not in rendered
+    assert "Download owner summary (Markdown)" in st.buttons
+    assert "Download application pack (Markdown)" in st.buttons
+
+
+def test_skipped_financing_line_appears_at_most_once(tmp_path):
+    run_dir = _write_review_run(
+        tmp_path / "run",
+        founder={"stage_skips": [{"stage": "financing", "reason": "SKIP TEXT"}]},
+        financing={"skipped": True, "reason": "SKIP TEXT"},
+    )
+
+    details = web_support.review_details(run_dir)
+
+    financing_skips = [s for s in details["stage_skips"] if s.get("stage") == "financing"]
+    assert len(financing_skips) == 1

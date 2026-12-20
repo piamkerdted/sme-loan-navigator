@@ -378,7 +378,12 @@ def review_details(run_dir: str | Path) -> dict[str, Any]:
     financing_rows = []
     financing = next((t for t in reversed(traces) if t.get("agent") == "financing"), {})
     fin_out = financing.get("output") or {}
-    if fin_out.get("skipped"):
+    skipped_stages = {
+        str(item.get("stage"))
+        for item in stage_skips or []
+        if isinstance(item, dict)
+    }
+    if fin_out.get("skipped") and "financing" not in skipped_stages:
         stage_skips = list(stage_skips) + [{
             "stage": "financing",
             "reason": fin_out.get("reason") or "Financing did not run.",
