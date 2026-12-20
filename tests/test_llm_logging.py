@@ -1,29 +1,7 @@
 import json
 
+from bill_pdf_support import write_clean_bills
 from agents import base, orchestrator
-
-
-def complete_intake_fixture():
-    records = []
-    for month in range(1, 13):
-        period = f"2026-{month:02d}"
-        records.append({
-            "period": period,
-            "kwh": 1,
-            "cost": 1,
-            "tariff_band": None,
-            "source_file": f"bill_{period}.pdf",
-            "source_page": 1,
-            "printed_unit": "kWh",
-        })
-    return {
-        "tool_calls": [],
-        "output": {
-            "bill_records": records,
-            "months_expected": [f"2026-{m:02d}" for m in range(1, 13)],
-            "notes": "complete mock extraction",
-        },
-    }
 
 
 def test_llm_calls_logged_in_run_log(tmp_path, monkeypatch):
@@ -31,7 +9,7 @@ def test_llm_calls_logged_in_run_log(tmp_path, monkeypatch):
     case_dir = tmp_path / "case"
     (case_dir / "bills").mkdir(parents=True)
     (case_dir / "owner_info.yaml").write_text("synthetic: true\n", encoding="utf-8")
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
 
     run_path = orchestrator.run_case(case_dir, "singapore", mock_llm=True)
     log = json.loads((orchestrator.Path(run_path) / "run_log.json").read_text(encoding="utf-8"))
@@ -56,6 +34,9 @@ def test_non_mock_llm_retries_and_logs_tokens_and_cost(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("LLM_MODEL=big-pickle\nLLM_API_KEY=test-key\n", encoding="utf-8")
     monkeypatch.setattr(base, "ENV_PATH", env)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    base.load_env(env)
 
     calls = {"n": 0}
 

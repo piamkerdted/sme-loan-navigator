@@ -3,57 +3,68 @@
 # Values are intentionally blank until sourced; do not invent numbers.
 # Thai data is synthetic; label every Thai output "synthetic".
 
-grid_factor_kwh:
-  value: 0.475
-  source: "TGO Thailand CFO emission factor database, electricity grid mix, Scope 2"
+grid_factor_kwh:            # unit: kg CO2e per kWh
+  value: 0.4750
+  source: "TGO board announcement reported by The Nation, 30 Nov 2025 (Scope 2 factor for fuel combustion and T&D losses)"
   effective_date: "2026-01-01"
+  verified_on: "2026-12-16"
 
-tariff_per_kwh:
-  value: 3.18
-  source: "PEA Schedule 3 Medium General Service, normal energy charge below 22 kV, excluding demand charge, Ft, service charge and VAT. https://www.boi.go.th/index.php?language=en&page=utility_costs"
-  effective_date: "2023-06-30"
+tariff_per_kwh:             # THB per kWh, excluding VAT, average rate
+  value: 3.89
+  source: "ERC average tariff for Sep-Dec 2026 bills as reported by The Nation, 12 Aug 2026; Jan-Apr 2027 average for medium/large users is 4.73"
+  effective_date: "2026-09-01"
+  verified_on: "2026-12-16"
 
 pv:
-  capex_per_kwp:              # SGD per kWp installed
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  annual_generation_kwh_per_kwp:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  self_consumption_share:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
-  export_credit_per_kwh:
-    value: {low: , base: , high: }
-    source: ""
-    effective_date: ""
   roof_m2_per_kwp:
-    value:
-    source: ""
-    effective_date: ""
+    value: 5.7
+    source: "Installer guide (Capsolar, Apr 2026): about 175 W of capacity per m2 of roof for 540-580 Wp modules"
+    effective_date: "2026-12-16"
+
+  capex_per_kwp:             # THB per kWp installed
+    value: {low: 25000, base: 29000, high: 35000}
+    source: "Installer guide (Capsolar, Apr 2026): 25-32 THB/Wp turnkey for 500 kWp-1 MWp in Bangkok; high case extended for smaller systems (founder assumption); replace with installer quotes"
+    effective_date: "2026-12-16"
+
+  annual_generation_kwh_per_kwp:
+    value: {low: 1300, base: 1450, high: 1500}
+    source: "Installer guide (Capsolar, Apr 2026): 1,400-1,500 kWh/kWp/year for factory rooftops, 1,450 planning figure; low case allows extra soiling and monsoon loss (founder assumption)"
+    effective_date: "2026-12-16"
+
+  self_consumption_share:    # 0 to 1
+    value: {low: 0.70, base: 0.85, high: 0.95}
+    source: "Founder assumption: factory with daytime weekday load; with no export, size the system to what the site can use"
+    effective_date: "2026-12-16"
+
   export_allowed:
-    value:            # true or false
-    source: ""
-    effective_date: ""
-  annual_opex_per_kwp:
-    value:
-    source: ""
-    effective_date: ""
+    value: false
+    source: "Conservative assumption: Thai buyback schemes found cover households only (2.20 baht/kWh, capped at 5 kW); commercial export rules not verified"
+    effective_date: "2026-12-16"
+
+  export_credit_per_kwh:     # THB per kWh; zero because export is not assumed
+    value: {low: 0, base: 0, high: 0}
+    source: "Follows export_allowed: false"
+    effective_date: "2026-12-16"
+
+  annual_opex_per_kwp:       # THB per kWp per year
+    value: 350
+    source: "Founder assumption: about 1.2% of base capex, in line with the 1-1.45% range in the Singapore EMA/BCA FAQ; no Thai source found"
+    effective_date: "2026-12-16"
+
   loan_to_cost:
-    value:
-    source: ""
-    effective_date: ""
+    value: 0.8
+    source: "Founder assumption, same as the catalogue entries; replace with a bank quote"
+    effective_date: "2026-12-16"
+
   interest_rate:
-    value:
-    source: ""
-    effective_date: ""
+    value: 0.08075
+    source: "Proxy: SCB MRR 6.575% (2 Mar 2026) + 1.50%, as in the catalogue; replace with a bank quote"
+    effective_date: "2026-12-16"
+
   tenor_years:
-    value:
-    source: ""
-    effective_date: ""
+    value: 7
+    source: "Founder assumption: the shortest tenor among the catalogue options (Krungsri up to 7 years)"
+    effective_date: "2026-12-16"
 
 
 # Financing option catalogue.

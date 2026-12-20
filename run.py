@@ -9,6 +9,9 @@ from pathlib import Path
 import pipeline
 import review
 from lessons_store import draft_lessons_from_corrections, load_corrections, review_lessons
+from agents.base import load_env
+
+load_env(override=False)
 
 
 def _load_owner_answers(path):

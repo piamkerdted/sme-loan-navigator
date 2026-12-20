@@ -19,7 +19,7 @@ from typing import Any
 
 import yaml
 
-from .base import AgentTrace, RunContext, RunLog, now
+from .base import AgentTrace, RunContext, RunLog, missing_llm_config, now
 from .financing import FinancingAgent, FinancingInput
 from .intake import IntakeAgent, IntakeInput
 from .qa_redteam import QARedteamAgent, QARedteamInput
@@ -83,11 +83,13 @@ def _write_log(run_dir, run_log):
     )
 
 
-def _write_status(run_dir: Path, *, status: str, current_agent: str = "", message: str = ""):
+def _write_status(run_dir: Path, *, status: str, current_agent: str = "", message: str = "", synthetic: bool = False, owner_message_items: list | None = None):
     payload = {
         "status": status,
         "current_agent": current_agent,
         "message": message,
+        "synthetic": bool(synthetic),
+        "owner_message_items": list(owner_message_items or []),
     }
     (run_dir / "status.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -178,7 +180,58 @@ def _founder_trace(run_log, inputs, status, output):
     )
 
 
-def _block_run(run_dir, run_log, ctx, inputs, flow, reason, *, founder_status="blocked", verdict="blocked - founder review needed"):
+def _owner_message_items(reason, intake_payload, owner_info):
+    """Plain-language items for the blocked screen.
+
+    Numbers come only from the completeness tool output already in the trace;
+    no new arithmetic is done here.
+    """
+    items = []
+    completeness = intake_payload.get("completeness")
+    if not isinstance(completeness, dict):
+        completeness = {}
+    present = completeness.get("months_present")
+    expected = completeness.get("months_expected")
+    if isinstance(present, int) and isinstance(expected, int) and expected > 0:
+        items.append(f"We found bills for {present} of the {expected} months we need.")
+
+    detail_labels = {
+        "roof_area_m2": "roof area",
+        "employees": "number of employees",
+        "local_shareholding_pct": "local ownership",
+        "annual_revenue": "annual revenue",
+        "annual_revenue_sgd": "annual revenue",
+        "project_type": "project type",
+    }
+    info = owner_info if isinstance(owner_info, dict) else {}
+    missing = [label for key, label in detail_labels.items() if _is_blank(info.get(key))]
+    if missing:
+        items.append("We still need these business details: " + ", ".join(missing) + ".")
+
+    if isinstance(reason, dict) and reason.get("reason") == "owner_question_round_limit_reached":
+        items.append(
+            "We asked for these details a few times but still could not finish. "
+            "Please check your bills and details, then try again."
+        )
+    if not items:
+        items.append("Please check your bills and the details you entered, then try again.")
+    return items
+
+
+def _duplicate_periods(intake_payload):
+    """Periods with more than one bill, taken only from tool output."""
+    summary = intake_payload.get("monthly_summary") if isinstance(intake_payload, dict) else {}
+    flags = summary.get("qa_flags", []) if isinstance(summary, dict) else []
+    periods = []
+    for flag in flags or []:
+        if isinstance(flag, dict) and flag.get("type") == "duplicate_period":
+            period = flag.get("period")
+            if not _is_blank(period) and str(period) not in periods:
+                periods.append(str(period))
+    return periods
+
+
+def _block_run(run_dir, run_log, ctx, inputs, flow, reason, *, founder_status="blocked", verdict="blocked - founder review needed", owner_message_items=None):
     run_log.status = "blocked"
     _founder_trace(
         run_log,
@@ -193,15 +246,28 @@ def _block_run(run_dir, run_log, ctx, inputs, flow, reason, *, founder_status="b
         "blocked",
         flow,
     )
-    _write_status(run_dir, status="blocked", current_agent="orchestrator", message="We need more information before we can finish this check. Please see the missing details below.")
+    _write_status(
+        run_dir,
+        status="blocked",
+        current_agent="orchestrator",
+        message="We need more information before we can finish this check. Please see the missing details below.",
+        synthetic=bool(run_log.synthetic),
+        owner_message_items=owner_message_items,
+    )
     _write_log(run_dir, run_log)
     return str(run_dir)
 
 
-def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, progress_callback=None, pause_for_input=False):
+def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, progress_callback=None, pause_for_input=False, question_round=0):
     case_dir = Path(case_dir)
     if not case_dir.is_dir():
         raise FileNotFoundError(f"case directory not found: {case_dir}")
+
+    missing_llm = [] if mock_llm else missing_llm_config()
+    if missing_llm:
+        raise ValueError(
+            "Missing required LLM config in .env: " + ", ".join(missing_llm)
+        )
 
     run_dir = _next_run_dir(case_dir.name, today=today)
     run_dir.mkdir(parents=True)
@@ -226,11 +292,13 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
     )
 
     pause_for_input = bool(pause_for_input)
+    start_round = max(0, int(question_round or 0))
     run_inputs = {
         "case_dir": str(case_dir),
         "market": market,
         "mock_llm": mock_llm,
         "owner_answers": owner_answers,
+        "question_round": start_round,
     }
 
     missing = missing_gates(gates)
@@ -253,6 +321,19 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
         _progress(progress_callback, "intake", "done")
 
         intake_payload = asdict(intake_out)
+        owner_info_path = case_dir / "owner_info.yaml"
+        owner_info = {}
+        if owner_info_path.is_file():
+            owner_info = yaml.safe_load(owner_info_path.read_text(encoding="utf-8")) or {}
+        run_log.synthetic = bool(owner_info.get("synthetic")) or bool(intake_payload.get("synthetic"))
+
+        def _block(reason, **kwargs):
+            return _block_run(
+                run_dir, run_log, ctx, run_inputs, flow, reason,
+                owner_message_items=_owner_message_items(reason, intake_payload, owner_info),
+                **kwargs,
+            )
+
         tool_results = [
             call for call in run_log.traces[-1].tool_calls if isinstance(call, dict)
         ]
@@ -272,9 +353,9 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
         completeness_problem = _completeness_flag(qa_out)
         if completeness_problem or qa_out.blocked:
             reason = completeness_problem or _first_blocker(qa_out) or {"type": "qa_blocked"}
-            return _block_run(run_dir, run_log, ctx, run_inputs, flow, reason)
+            return _block(reason)
 
-        rounds = 0
+        rounds = start_round
         cap = int(gates["max_owner_question_rounds"])
         unanswered = _unanswered_questions(qa_out.owner_questions, owner_answers)
 
@@ -285,13 +366,25 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             provided = {qid: owner_answers.get(qid) for qid in qids if not _is_blank(owner_answers.get(qid))}
             if not provided:
                 if pause_for_input:
+                    question_payload = {
+                        "synthetic": bool(run_log.synthetic),
+                        "questions": unanswered,
+                        "duplicate_periods": _duplicate_periods(intake_payload),
+                        "round": rounds,
+                        "max_rounds": cap,
+                    }
                     (run_dir / "owner_questions.json").write_text(
-                        json.dumps({"questions": unanswered, "round": rounds, "max_rounds": cap}, indent=2) + "\n",
-                        encoding="utf-8",
+                        json.dumps(question_payload, indent=2) + "\n", encoding="utf-8"
                     )
                     run_log.status = "needs_input"
                     _orchestrator_trace(run_log, ctx, {**run_inputs, "needs_input": True}, "needs_input", flow)
-                    _write_status(run_dir, status="needs_input", current_agent="qa_redteam:qa", message="We need a few more details from you before we can continue.")
+                    _write_status(
+                        run_dir,
+                        status="needs_input",
+                        current_agent="qa_redteam:qa",
+                        message="We need a few more details from you before we can continue.",
+                        synthetic=bool(run_log.synthetic),
+                    )
                     _write_log(run_dir, run_log)
                     return str(run_dir)
                 answers = _ask_owner(unanswered, owner_answers)
@@ -314,7 +407,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
                     completeness_problem = _completeness_flag(qa_out)
                     if completeness_problem or qa_out.blocked:
                         reason = completeness_problem or _first_blocker(qa_out) or {"type": "qa_blocked"}
-                        return _block_run(run_dir, run_log, ctx, run_inputs, flow, reason)
+                        return _block(reason)
                     unanswered = _unanswered_questions(qa_out.owner_questions, owner_answers)
                     continue
 
@@ -335,7 +428,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             completeness_problem = _completeness_flag(qa_out)
             if completeness_problem or qa_out.blocked:
                 reason = completeness_problem or _first_blocker(qa_out) or {"type": "qa_blocked"}
-                return _block_run(run_dir, run_log, ctx, run_inputs, flow, reason)
+                return _block(reason)
 
             unanswered = _unanswered_questions(qa_out.owner_questions, owner_answers)
 
@@ -344,12 +437,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
                 "reason": "owner_question_round_limit_reached",
                 "unresolved_questions": unanswered,
             }
-            return _block_run(
-                run_dir,
-                run_log,
-                ctx,
-                run_inputs,
-                flow,
+            return _block(
                 reason,
                 founder_status="escalated",
                 verdict="escalated to founder",
@@ -430,11 +518,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             _progress(progress_callback, "financing", "done")
 
         # Reporter drafts (deterministic, traceable). Nothing is released yet.
-        synthetic = False
-        owner_info_path = case_dir / "owner_info.yaml"
-        if owner_info_path.is_file():
-            owner = yaml.safe_load(owner_info_path.read_text(encoding="utf-8")) or {}
-            synthetic = bool(owner.get("synthetic"))
+        synthetic = bool(run_log.synthetic)
         run_log_dict = run_log.to_dict()
         _progress(progress_callback, "reporter", "running")
         reporter_out = ReporterAgent().run(
@@ -510,13 +594,25 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             },
         )
         _orchestrator_trace(run_log, ctx, run_inputs, "pending_review", flow)
-        _write_status(run_dir, status="pending_review", current_agent="founder_review", message="A reviewer is checking your results.")
+        _write_status(
+            run_dir,
+            status="pending_review",
+            current_agent="founder_review",
+            message="A reviewer is checking your results.",
+            synthetic=bool(run_log.synthetic),
+        )
         _write_log(run_dir, run_log)
         return str(run_dir)
     except Exception as exc:
         run_log.status = "failed"
         _orchestrator_trace(run_log, ctx, run_inputs, "failed", flow)
         run_log.traces[-1].output["error"] = str(exc)
-        _write_status(run_dir, status="error", current_agent="orchestrator", message="Something went wrong while preparing your results. Please try again.")
+        _write_status(
+            run_dir,
+            status="error",
+            current_agent="orchestrator",
+            message="Something went wrong while preparing your results. Please try again.",
+            synthetic=bool(run_log.synthetic),
+        )
         _write_log(run_dir, run_log)
         raise

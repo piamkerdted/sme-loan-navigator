@@ -6,10 +6,12 @@ keeps the documented signature and returns the created run folder path.
 
 from __future__ import annotations
 
+import os
+
 from agents.orchestrator import run_case as _run_case
 
 
-def run_case(case_dir, market, mock_llm=False, owner_answers=None, progress_callback=None, pause_for_input=False):
+def run_case(case_dir, market, mock_llm=False, owner_answers=None, progress_callback=None, pause_for_input=False, question_round=0):
     """Run a case end to end and return the created run folder path.
 
     Args:
@@ -18,6 +20,7 @@ def run_case(case_dir, market, mock_llm=False, owner_answers=None, progress_call
         mock_llm: When True, LLM calls return fixtures instead of the API.
         owner_answers: Optional dict of owner answers keyed by question ID.
         progress_callback: Optional callable(agent, state).
+        question_round: Owner-question round number carried across website reruns.
 
     Returns:
         str path to the run folder under runs/.
@@ -32,6 +35,7 @@ def run_case(case_dir, market, mock_llm=False, owner_answers=None, progress_call
         owner_answers=owner_answers,
         progress_callback=progress_callback,
         pause_for_input=pause_for_input,
+        question_round=question_round,
     )
 
 

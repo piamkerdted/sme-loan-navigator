@@ -6,6 +6,9 @@ used in a run must come from a tool like one of these (or from bill extraction).
 
 from __future__ import annotations
 
+import base64
+import re
+import zlib
 from pathlib import Path
 from statistics import median
 
@@ -48,6 +51,265 @@ def _as_float(value, field_name: str) -> float:
         return float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{field_name} must be a number") from exc
+
+
+# --- deterministic bill PDF parsing --------------------------------------
+# pypdf is the preferred extractor. The small fallback below handles the simple
+# reportlab-generated synthetic bills when pypdf is not yet installed.
+
+_NUMBER = r"([0-9][0-9,]*(?:\.[0-9]+)?)"
+_PERIOD_RE = re.compile(
+    r"Billing period:\s*(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})\s*\((\d{4}-\d{2})\)",
+    re.IGNORECASE,
+)
+_CONSUMPTION_RE = re.compile(rf"Consumption:\s*{_NUMBER}\s*(kWh|MWh)\b", re.IGNORECASE)
+_TARIFF_RE = re.compile(rf"Tariff:\s*{_NUMBER}\s*([A-Za-z]+)/kWh\b", re.IGNORECASE)
+_CHARGE_RE = re.compile(rf"Energy charge:\s*([A-Za-z]+)\s*{_NUMBER}\b", re.IGNORECASE)
+_PDF_STRING_RE = re.compile(rb"\((?:\\.|[^\\()])*\)")
+
+
+def _parse_number(text: str) -> float:
+    return float(str(text).replace(",", ""))
+
+
+def _decode_pdf_literal(raw: bytes) -> str:
+    body = raw[1:-1]
+    out = bytearray()
+    i = 0
+    escapes = {ord("n"): 10, ord("r"): 13, ord("t"): 9, ord("b"): 8, ord("f"): 12}
+    while i < len(body):
+        char = body[i]
+        if char == 0x5C and i + 1 < len(body):
+            nxt = body[i + 1]
+            if nxt in b"01234567":
+                j = i + 1
+                octal = b""
+                while j < len(body) and len(octal) < 3 and body[j] in b"01234567":
+                    octal += bytes([body[j]])
+                    j += 1
+                out.append(int(octal, 8) & 0xFF)
+                i = j
+                continue
+            if nxt in (10, 13):
+                i += 2
+                continue
+            out.append(escapes.get(nxt, nxt))
+            i += 2
+            continue
+        out.append(char)
+        i += 1
+    return out.decode("latin-1")
+
+
+def _fallback_pdf_texts(path: Path) -> list[str]:
+    """Read literal text strings from simple PDF content streams."""
+    data = path.read_bytes()
+    pages = []
+    for match in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.DOTALL):
+        raw = match.group(1).strip()
+        content = raw
+        try:
+            content = zlib.decompress(raw)
+        except Exception:
+            try:
+                decoded = base64.a85decode(raw, adobe=True)
+                content = zlib.decompress(decoded)
+            except Exception:
+                content = raw
+        strings = [_decode_pdf_literal(s) for s in _PDF_STRING_RE.findall(content)]
+        if strings:
+            pages.append("\n".join(strings))
+    return pages
+
+
+def _pdf_page_texts(path: Path) -> list[str]:
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return _fallback_pdf_texts(path)
+
+    try:
+        reader = PdfReader(str(path))
+        pages = [(page.extract_text() or "").replace("\r", "\n") for page in reader.pages]
+    except Exception:
+        return _fallback_pdf_texts(path)
+    return pages or _fallback_pdf_texts(path)
+
+
+def _expected_months(periods: list[str]) -> list[str]:
+    years = sorted({str(p)[:4] for p in periods if re.fullmatch(r"\d{4}-\d{2}", str(p))})
+    if not years:
+        return []
+    months = []
+    for year in range(int(years[0]), int(years[-1]) + 1):
+        months.extend(f"{year}-{month:02d}" for month in range(1, 13))
+    return months
+
+
+def parse_bill_pdfs(paths: list[str] | None = None, source_files: list[str] | None = None) -> dict:
+    """Deterministically parse synthetic bill PDFs into typed intake records.
+
+    Never reads an answer key. Missing fields are returned as None.
+    """
+    records = []
+    qa_flags = []
+    synthetic = False
+    path_list = [Path(p) for p in (paths or [])]
+    names = list(source_files or [p.name for p in path_list])
+
+    for index, path in enumerate(path_list):
+        source_file = names[index] if index < len(names) else path.name
+        page_texts = _pdf_page_texts(path) if path.is_file() else []
+        synthetic = synthetic or any("synthetic" in text.lower() for text in page_texts)
+
+        period_match = None
+        consumption_match = None
+        tariff_match = None
+        charge_match = None
+        source_page = None
+        for page_no, text in enumerate(page_texts, start=1):
+            found_period = _PERIOD_RE.search(text)
+            if found_period:
+                period_match = found_period
+                consumption_match = _CONSUMPTION_RE.search(text)
+                tariff_match = _TARIFF_RE.search(text)
+                charge_match = _CHARGE_RE.search(text)
+                source_page = page_no
+                break
+
+        notes = []
+        period = period_match.group(3) if period_match else None
+        if period_match:
+            if period_match.group(1)[:7] != period or period_match.group(2)[:7] != period:
+                notes.append("period dates do not match printed month")
+
+        printed_consumption = None
+        printed_unit = None
+        original_unit = None
+        kwh_value = None
+        unit_converted = False
+        if consumption_match:
+            printed_consumption = _parse_number(consumption_match.group(1))
+            original_unit = consumption_match.group(2).strip()
+            unit_converted = original_unit.lower() == "mwh"
+            kwh_value = printed_consumption * 1000 if unit_converted else printed_consumption
+            printed_unit = "kWh"  # kwh_value is always stored in kWh.
+            if unit_converted:
+                notes.append("unit_error: MWh converted to kWh")
+                qa_flags.append({
+                    "type": "unit_mismatch",
+                    "severity": "warning",
+                    "period": period,
+                    "source_file": source_file,
+                    "source_page": source_page,
+                    "printed_unit": original_unit,
+                    "message": f"{source_file} reports {original_unit}; converted to kWh.",
+                })
+        else:
+            notes.append("consumption not parsed")
+
+        tariff_value = None
+        tariff_currency = None
+        if tariff_match:
+            tariff_value = _parse_number(tariff_match.group(1))
+            tariff_currency = tariff_match.group(2).strip()
+        else:
+            notes.append("tariff not parsed")
+
+        cost_value = None
+        charge_currency = None
+        if charge_match:
+            charge_currency = charge_match.group(1).strip()
+            cost_value = _parse_number(charge_match.group(2))
+        else:
+            notes.append("energy charge not parsed")
+
+        if period is None:
+            notes.append("billing period not parsed")
+
+        figure_meta = {
+            "tag": "measured",
+            "source_file": source_file,
+            "source_page": source_page,
+        }
+        kwh_fig = {"value": kwh_value, "unit": "kWh", **figure_meta} if kwh_value is not None else None
+        cost_fig = (
+            {"value": cost_value, "unit": charge_currency, **figure_meta}
+            if cost_value is not None and charge_currency else None
+        )
+        tariff_unit = f"{tariff_currency}/kWh" if tariff_currency else "currency/kWh"
+        tariff_fig = {"value": tariff_value, "unit": tariff_unit, **figure_meta} if tariff_value is not None else None
+
+        reconciliation = None
+        if kwh_value is not None and tariff_value is not None and cost_value is not None and cost_value != 0:
+            expected_charge = kwh_value * tariff_value
+            difference_ratio = abs(expected_charge - cost_value) / abs(cost_value)
+            tolerance_ratio = 0.001 if unit_converted else 0.01
+            within_tolerance = difference_ratio <= tolerance_ratio
+            reconciliation = {
+                "value": difference_ratio,
+                "unit": "ratio",
+                "tag": "estimated",
+                "source_file": source_file,
+                "source_page": source_page,
+                "expected_energy_charge": expected_charge,
+                "printed_energy_charge": cost_value,
+                "tolerance_ratio": tolerance_ratio,
+                "within_tolerance": within_tolerance,
+            }
+            if not within_tolerance:
+                notes.append("charge reconciliation outside tolerance")
+                qa_flags.append({
+                    "type": "charge_reconciliation",
+                    "severity": "warning",
+                    "period": period,
+                    "source_file": source_file,
+                    "source_page": source_page,
+                    "difference_ratio": difference_ratio,
+                    "tolerance_ratio": tolerance_ratio,
+                    "message": "Consumption x tariff does not match the printed energy charge.",
+                })
+        else:
+            notes.append("charge reconciliation unavailable")
+
+        if tariff_currency and charge_currency and tariff_currency.lower() != charge_currency.lower():
+            notes.append("tariff and energy charge currencies differ")
+
+        records.append({
+            "period": period,
+            "kwh": kwh_fig,
+            "cost": cost_fig,
+            "tariff_band": tariff_fig,
+            "source_file": source_file,
+            "source_page": source_page,
+            "printed_consumption": printed_consumption,
+            "printed_unit": printed_unit,
+            "printed_unit_original": original_unit,
+            "unit_converted": unit_converted,
+            "reconciliation": reconciliation,
+            "counts_toward_totals": True,
+            "notes": "; ".join(notes),
+        })
+
+    by_period = {}
+    for rec in records:
+        if rec.get("period"):
+            by_period.setdefault(rec["period"], []).append(rec)
+    for period, rows in by_period.items():
+        if len(rows) < 2:
+            continue
+        for rec in rows[1:]:
+            rec["counts_toward_totals"] = False
+            note = rec.get("notes") or ""
+            rec["notes"] = (note + "; " if note else "") + "duplicate excluded from totals"
+
+    return {
+        "bill_records": records,
+        "months_expected": _expected_months([r["period"] for r in records if r.get("period")]),
+        "synthetic": synthetic,
+        "qa_flags": qa_flags,
+        "notes": "deterministic PDF parse",
+    }
 
 
 def compute_scope2(kwh, market: str, grid_factor: float | None = None, source: str | None = None, effective_date: str | None = None):
@@ -258,32 +520,33 @@ def monthly_summary(bill_records: list[dict], months_expected: list[str] | None 
 
     # Convert MWh values to kWh deterministically when computing totals; printed
     # values remain unchanged in records and the mismatch is flagged above.
-    kwh_values = []
+    kwh_pairs = []
     for r in totals_rows:
         val = r.get("kwh")
         if isinstance(val, (int, float)):
             unit = str(r.get("printed_unit") or "").lower()
-            kwh_values.append(val * 1000 if unit == "mwh" else val)
+            kwh_pairs.append((r, val * 1000 if unit == "mwh" else val))
+    kwh_values = [value for _, value in kwh_pairs]
     cost_values = [r["cost"] for r in totals_rows if isinstance(r.get("cost"), (int, float))]
     total_kwh = sum(kwh_values) if kwh_values else 0.0
     total_cost = sum(cost_values) if cost_values else 0.0
 
-    # spikes based on counted unique-period rows
+    # spikes based on counted unique-period rows; compare each month with the
+    # median of the other months, not a median that includes the candidate.
     if len(kwh_values) >= 4:
-        med = median(kwh_values)
-        if med > 0:
-            for row in totals_rows:
-                kwh = row.get("kwh")
-                if isinstance(kwh, (int, float)) and kwh > med * 1.5:
-                    flags.append({
-                        "type": "consumption_spike",
-                        "severity": "warning",
-                        "period": row.get("period"),
-                        "source_file": row.get("source_file"),
-                        "kwh": kwh,
-                        "median_kwh": med,
-                        "message": f"{row.get('period')} kWh is above 1.5x median.",
-                    })
+        for row, kwh in kwh_pairs:
+            others = [value for other_row, value in kwh_pairs if other_row is not row]
+            med_others = median(others) if others else 0
+            if med_others > 0 and kwh > med_others * 1.5:
+                flags.append({
+                    "type": "consumption_spike",
+                    "severity": "warning",
+                    "period": row.get("period"),
+                    "source_file": row.get("source_file"),
+                    "kwh": kwh,
+                    "median_kwh": med_others,
+                    "message": f"{row.get('period')} kWh is above 1.5x median of other months.",
+                })
 
     # reconcile totals (sum of row values)
     reconciled_kwh = sum(kwh_values) if kwh_values else 0.0
@@ -788,6 +1051,7 @@ TOOL_REGISTRY = {
     "compute_scope2": compute_scope2,
     "completeness": completeness,
     "monthly_summary": monthly_summary,
+    "parse_bill_pdfs": parse_bill_pdfs,
     "pv_model": pv_model,
     "compare_loans": compare_loans,
 }

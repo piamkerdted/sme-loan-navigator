@@ -121,11 +121,12 @@ class IntakeOutput:
     completeness: dict = field(default_factory=dict)
     figures: list = field(default_factory=list)
     notes: str = ""
+    synthetic: bool = False
 
 
 class IntakeAgent(BaseAgent):
     name = "intake"
-    allowed_tools = ("completeness", "monthly_summary")
+    allowed_tools = ("completeness", "monthly_summary", "parse_bill_pdfs")
 
     def build_attachments(self, inputs, ctx):
         case_dir = Path(inputs.case_dir)
@@ -175,6 +176,28 @@ class IntakeAgent(BaseAgent):
         owner_info = _read_yaml(case_dir / "owner_info.yaml")
         market = inputs.market or ctx.market
 
+        parsed_flags: list[dict] = []
+        if ctx.mock_llm:
+            attachments = self.build_attachments(inputs, ctx)
+            pdf_paths = [
+                str(att.get("path", ""))
+                for att in attachments
+                if Path(str(att.get("path", ""))).suffix.lower() == ".pdf"
+            ]
+            parse_call = call_tool(
+                "parse_bill_pdfs",
+                self.allowed_tools,
+                paths=pdf_paths,
+                source_files=[Path(p).name for p in pdf_paths],
+            )
+            tool_calls.append(parse_call)
+            parsed = parse_call.get("result") if parse_call.get("status") == "ok" else {}
+            if isinstance(parsed, dict):
+                for key in ("bill_records", "months_expected", "synthetic", "notes"):
+                    if key in parsed:
+                        data[key] = parsed[key]
+                parsed_flags = [f for f in (parsed.get("qa_flags") or []) if isinstance(f, dict)]
+
         raw_records = data.get("bill_records") or []
         if not isinstance(raw_records, list):
             raw_records = []
@@ -197,6 +220,8 @@ class IntakeAgent(BaseAgent):
         summary = summary_call.get("result") if summary_call.get("status") == "ok" else {}
         if not isinstance(summary, dict):
             summary = {}
+        if parsed_flags:
+            summary["qa_flags"] = list(summary.get("qa_flags") or []) + parsed_flags
 
         completeness_call = call_tool(
             "completeness",
@@ -211,6 +236,9 @@ class IntakeAgent(BaseAgent):
             completeness_result = {}
 
         notes = data.get("notes", "")
+        synthetic_from_bills = bool(data.get("synthetic", False))
+        if synthetic_from_bills and "synthetic" not in str(notes).lower():
+            notes = (str(notes).strip() + "\n" if str(notes).strip() else "") + "SYNTHETIC bill data."
         if str(market).lower() == "thailand":
             note_text = str(notes).strip()
             label = "synthetic data - not a real company"
@@ -225,6 +253,7 @@ class IntakeAgent(BaseAgent):
             completeness=completeness_result,
             figures=_flatten_figures(bill_records),
             notes=notes,
+            synthetic=synthetic_from_bills,
         )
 
         return self._finalize(run_log, started, inputs, tool_calls, output, lessons_loaded, llm_call=llm_call, lesson_ids=lesson_ids)

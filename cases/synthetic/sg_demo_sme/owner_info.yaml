@@ -15,3 +15,5 @@ employees: 45
 annual_revenue_sgd: 4200000
 local_shareholding_pct: 0.6
 years_in_business: 8
+roof_area_m2: 2000        # synthetic assumption for a small precision-engineering plant
+project_type: rooftop_pv

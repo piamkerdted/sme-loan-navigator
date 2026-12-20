@@ -89,26 +89,18 @@ def test_progress_callback_writes_status(tmp_path):
     assert "Intake" in status["message"]
 
 
-def test_pipeline_writes_status_pending_review_mock(monkeypatch):
-    from agents import base
-
-    def complete_intake_fixture():
-        records = []
-        for month in range(1, 13):
-            period = f"2026-{month:02d}"
-            records.append({
-                "period": period,
-                "kwh": 100.0,
-                "cost": 50.0,
-                "tariff_band": None,
-                "source_file": f"bill_{period}.pdf",
-                "source_page": 1,
-                "printed_unit": "kWh",
-            })
-        return {"tool_calls": [], "output": {"bill_records": records, "months_expected": [f"2026-{m:02d}" for m in range(1, 13)], "notes": "complete mock extraction"}}
-
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
-    run_dir = Path(pipeline.run_case("cases/synthetic/sg_demo_sme", "singapore", mock_llm=True))
+def test_pipeline_writes_status_pending_review_mock():
+    # The demo bills intentionally contain QA issues; answer them so the run
+    # can reach pending_review and exercise the status transitions.
+    owner_answers = {
+        "q_unit_error": "42400 kWh confirmed",
+        "q_missing_bills": "No December bill",
+        "q_spike": "Real usage",
+    }
+    run_dir = Path(pipeline.run_case(
+        "cases/synthetic/sg_demo_sme", "singapore", mock_llm=True,
+        owner_answers=owner_answers,
+    ))
     status = json.loads((run_dir / "status.json").read_text())
     log = json.loads((run_dir / "run_log.json").read_text())
     assert log["status"] == "pending_review"

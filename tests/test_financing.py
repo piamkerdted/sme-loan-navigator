@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from bill_pdf_support import write_clean_bills
 from agents import base, orchestrator
 from agents.financing import FinancingAgent, FinancingInput, FinancingOutput
 from agents.savings import SavingsAgent, SavingsOutput
@@ -31,29 +32,6 @@ def make_case(tmp_path):
         encoding="utf-8",
     )
     return case_dir
-
-
-def complete_intake_fixture():
-    records = []
-    for month in range(1, 13):
-        period = f"2026-{month:02d}"
-        records.append({
-            "period": period,
-            "kwh": 1,
-            "cost": 1,
-            "tariff_band": None,
-            "source_file": f"bill_{period}.pdf",
-            "source_page": 1,
-            "printed_unit": "kWh",
-        })
-    return {
-        "tool_calls": [],
-        "output": {
-            "bill_records": records,
-            "months_expected": [f"2026-{m:02d}" for m in range(1, 13)],
-            "notes": "complete mock extraction",
-        },
-    }
 
 
 def base_scenarios():
@@ -205,7 +183,7 @@ def test_orchestrator_skips_financing_when_not_recommended(tmp_path, monkeypatch
     monkeypatch.setattr(orchestrator, "load_gates", lambda: dict(GATES))
     case_dir = make_case(tmp_path)
 
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
 
     def fake_savings(self, inputs, run_log, ctx):
         out = SavingsOutput(verdict="not recommended now", notes="mock")
@@ -231,7 +209,7 @@ def test_orchestrator_runs_financing_when_recommended(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "load_gates", lambda: dict(GATES))
     case_dir = make_case(tmp_path)
 
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
 
     def fake_savings(self, inputs, run_log, ctx):
         out = SavingsOutput(verdict="recommended", ranges=base_scenarios(), notes="mock")

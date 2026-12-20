@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from bill_pdf_support import write_clean_bills
 import run as cli
 from agents import base, orchestrator
 from agents.qa_redteam import QARedteamAgent, QARedteamOutput
@@ -33,29 +34,6 @@ def make_case(tmp_path):
     return case_dir
 
 
-def complete_intake_fixture():
-    records = []
-    for month in range(1, 13):
-        period = f"2026-{month:02d}"
-        records.append({
-            "period": period,
-            "kwh": 1,
-            "cost": 1,
-            "tariff_band": None,
-            "source_file": f"bill_{period}.pdf",
-            "source_page": 1,
-            "printed_unit": "kWh",
-        })
-    return {
-        "tool_calls": [],
-        "output": {
-            "bill_records": records,
-            "months_expected": [f"2026-{m:02d}" for m in range(1, 13)],
-            "notes": "complete mock extraction",
-        },
-    }
-
-
 def read_log(run_path):
     return json.loads((Path(run_path) / "run_log.json").read_text(encoding="utf-8"))
 
@@ -63,7 +41,7 @@ def read_log(run_path):
 def test_run_case_creates_folder_and_log(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "RUNS_DIR", tmp_path / "runs")
     case_dir = make_case(tmp_path)
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
 
     run_path = orchestrator.run_case(case_dir, "singapore", mock_llm=True)
 

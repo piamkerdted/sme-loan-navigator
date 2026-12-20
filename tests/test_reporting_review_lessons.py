@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from bill_pdf_support import write_clean_bills
 from agents import base, orchestrator
 from agents.savings import SavingsAgent, SavingsOutput
 from lessons_store import append_correction, draft_lessons_from_corrections, load_approved_lessons, review_lessons, write_lessons
@@ -15,29 +16,6 @@ def make_case(tmp_path):
     (case_dir / "bills").mkdir(parents=True)
     (case_dir / "owner_info.yaml").write_text("synthetic: true\ncompany_name: Demo\n", encoding="utf-8")
     return case_dir
-
-
-def complete_intake_fixture():
-    records = []
-    for month in range(1, 13):
-        period = f"2026-{month:02d}"
-        records.append({
-            "period": period,
-            "kwh": 100,
-            "cost": 50,
-            "tariff_band": None,
-            "source_file": f"bill_{period}.pdf",
-            "source_page": 1,
-            "printed_unit": "kWh",
-        })
-    return {
-        "tool_calls": [],
-        "output": {
-            "bill_records": records,
-            "months_expected": [f"2026-{m:02d}" for m in range(1, 13)],
-            "notes": "complete mock extraction",
-        },
-    }
 
 
 def base_run_log(verdict="recommended"):
@@ -176,7 +154,7 @@ def test_not_recommended_case_has_explanation_and_no_financing_section():
 def test_pack_withheld_until_approval(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "RUNS_DIR", tmp_path / "runs")
     case_dir = make_case(tmp_path)
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
     monkeypatch.setattr(SavingsAgent, "run", lambda self, inputs, run_log, ctx: _savings_not_recommended(self, inputs, run_log, ctx))
 
     run_path = Path(orchestrator.run_case(case_dir, "singapore", mock_llm=True))
@@ -235,7 +213,7 @@ def test_corrections_csv_append_and_fields(tmp_path, monkeypatch):
 def test_rejected_run_stays_blocked(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "RUNS_DIR", tmp_path / "runs")
     case_dir = make_case(tmp_path)
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", complete_intake_fixture())
+    write_clean_bills(case_dir)
     monkeypatch.setattr(SavingsAgent, "run", lambda self, inputs, run_log, ctx: _savings_not_recommended(self, inputs, run_log, ctx))
 
     run_path = Path(orchestrator.run_case(case_dir, "singapore", mock_llm=True))

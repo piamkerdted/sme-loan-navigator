@@ -45,4 +45,4 @@ Return only a JSON object:
 - Thai data is synthetic; label Thai output as synthetic in notes.
 - Never print real SME data.
 
-Allowed tools (called by the agent runtime, not by you): `completeness`, `monthly_summary`.
+Allowed tools (called by the agent runtime, not by you): `parse_bill_pdfs`, `completeness`, `monthly_summary`. In mock mode the parser reads bill PDFs deterministically instead of an LLM fixture.

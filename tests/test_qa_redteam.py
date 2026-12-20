@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from agents import base
 from agents.base import RunContext, RunLog, now
 from agents.intake import IntakeAgent, IntakeInput
 from agents.qa_redteam import QARedteamAgent, QARedteamInput
@@ -19,32 +18,8 @@ def answer_key(case_name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def intake_fixture(key):
-    records = []
-    for bill in key["bills"]:
-        records.append({
-            "period": bill["period"],
-            "kwh": bill["printed_consumption"],
-            "cost": bill["printed_cost"],
-            "tariff_band": None,
-            "source_file": bill["filename"],
-            "source_page": 1,
-            "printed_unit": bill["printed_unit"],
-        })
-    return {
-        "tool_calls": [],
-        "output": {
-            "bill_records": records,
-            "months_expected": key["months_expected"],
-            "notes": "mock extraction from answer key",
-        },
-    }
-
-
-def run_qa_for_case(case_name, tmp_path, monkeypatch, owner_answers=None):
+def run_qa_for_case(case_name, tmp_path, owner_answers=None):
     key = answer_key(case_name)
-    monkeypatch.setitem(base.MOCK_FIXTURES, "intake", intake_fixture(key))
-
     ctx = RunContext(
         case_dir=ROOT / "cases" / "synthetic" / case_name,
         market=key["market"],
@@ -82,8 +57,8 @@ def run_qa_for_case(case_name, tmp_path, monkeypatch, owner_answers=None):
 
 
 @pytest.mark.parametrize("case_name", ["sg_demo_sme", "th_demo_sme"])
-def test_qa_catches_all_four_injected_errors(case_name, tmp_path, monkeypatch):
-    key, qa_out = run_qa_for_case(case_name, tmp_path, monkeypatch)
+def test_qa_catches_all_four_injected_errors(case_name, tmp_path):
+    key, qa_out = run_qa_for_case(case_name, tmp_path)
 
     by_type = {flag["type"]: flag for flag in qa_out.flags}
     expected = {"missing_month", "duplicate_period", "unit_error", "spike"}
@@ -202,11 +177,10 @@ def test_qa_flags_totals_that_do_not_reconcile(tmp_path):
     assert out.blocked is True
 
 
-def test_qa_does_not_repeat_answered_questions(tmp_path, monkeypatch):
+def test_qa_does_not_repeat_answered_questions(tmp_path):
     key, qa_out = run_qa_for_case(
         "sg_demo_sme",
         tmp_path / "answered",
-        monkeypatch,
         owner_answers={"q_unit_error": "confirmed"},
     )
 

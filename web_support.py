@@ -6,6 +6,7 @@ validation, safe file handling, status mapping, and display sanitization.
 
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
+
+from agents.base import missing_llm_config as _missing_llm_config
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = ROOT / "config"
@@ -39,6 +42,11 @@ BANNED_WORDS = ("approved", "guaranteed")
 
 def env_mock_llm() -> bool:
     return str(os.environ.get("APP_MOCK_LLM", "")).strip() == "1"
+
+
+def missing_llm_config() -> list[str]:
+    """Names of required LLM env vars missing when mock mode is off."""
+    return _missing_llm_config(os.environ)
 
 
 def list_markets(config_dir: Path | None = None) -> list[str]:
@@ -172,16 +180,43 @@ def draft_pack_paths(run_dir: str | Path) -> dict[str, Path | None]:
 
 
 def load_owner_questions(run_dir: str | Path) -> list[dict]:
+    """Return only what the owner form may show: an id and the plain question.
+
+    Evidence, file names, flag types and tool names are deliberately dropped
+    here so they can never reach the owner screen.
+    """
     data = read_json(Path(run_dir) / "owner_questions.json")
     questions = data.get("questions") or []
     out = []
     for i, q in enumerate(questions):
-        if isinstance(q, dict):
-            item = dict(q)
-            item.setdefault("id", q.get("id") or f"q{i}")
-            item.setdefault("question", str(q.get("question") or q.get("message") or "Please provide more details."))
-            out.append(item)
+        if not isinstance(q, dict):
+            continue
+        text = q.get("text") or q.get("question") or q.get("message") or "Please provide more details."
+        out.append({
+            "id": str(q.get("id") or f"q{i}"),
+            "question": str(text),
+        })
     return out
+
+
+def _month_label(period: str) -> str:
+    text = str(period or "").strip()
+    match = re.fullmatch(r"\d{4}-(\d{1,2})", text)
+    if match:
+        try:
+            return calendar.month_name[int(match.group(1))]
+        except (ValueError, IndexError):
+            pass
+    return text or "that month"
+
+
+def owner_notes(run_dir: str | Path) -> list[str]:
+    """Plain-language notes for the owner, built from logged tool output."""
+    data = read_json(Path(run_dir) / "owner_questions.json")
+    notes = []
+    for period in data.get("duplicate_periods") or []:
+        notes.append(f"We used one bill for {_month_label(period)} and ignored a repeated copy.")
+    return notes
 
 
 def save_owner_answers(run_dir: str | Path, answers: dict[str, Any]) -> Path:

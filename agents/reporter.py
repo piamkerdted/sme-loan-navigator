@@ -38,7 +38,7 @@ class ReporterAgent(BaseAgent):
         started, fixture, tool_calls, lessons_loaded, lesson_ids, llm_call = self._invoke(inputs, run_log, ctx)
 
         run_log_dict = inputs.run_log if isinstance(inputs.run_log, dict) else {}
-        synthetic = bool(inputs.synthetic)
+        synthetic = bool(inputs.synthetic) or bool(run_log_dict.get("synthetic"))
         # Synthetic if case owner_info says so or run case name/market context indicates.
         owner_info_path = ctx.case_dir / "owner_info.yaml"
         if not synthetic and owner_info_path.is_file():

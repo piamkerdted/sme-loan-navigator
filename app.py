@@ -7,6 +7,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from agents.base import load_env
 import pipeline
 from web_support import (
     AGENT_STEPS,
@@ -19,9 +20,10 @@ from web_support import (
     friendly_error_message,
     list_markets,
     load_financing_table,
-    load_owner_answers,
     load_owner_questions,
     make_progress_callback,
+    missing_llm_config,
+    owner_notes,
     read_status,
     sanitize_display_text,
     save_owner_answers,
@@ -29,6 +31,8 @@ from web_support import (
     savings_verdict,
     validate_upload,
 )
+
+load_env(override=False)
 
 APP_LOG = Path(".tmp_uploads/app.log")
 APP_LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -47,6 +51,8 @@ def _init_state():
     st.session_state.setdefault("run_in_progress", False)
     st.session_state.setdefault("progress", {k: "waiting" for k, _ in AGENT_STEPS})
     st.session_state.setdefault("last_error", "")
+    st.session_state.setdefault("owner_question_round", 0)
+    st.session_state.setdefault("owner_answers", {})
 
 
 def _set_progress(agent: str, state: str):
@@ -82,7 +88,7 @@ def _render_progress():
         col.metric(label, labels.get(state, "Waiting"))
 
 
-def _run_case(case_dir: Path, market: str, owner_answers=None):
+def _run_case(case_dir: Path, market: str, owner_answers=None, question_round: int = 0):
     run_dir_holder = {"path": st.session_state.get("run_dir")}
 
     def cb(agent: str, state: str):
@@ -97,6 +103,8 @@ def _run_case(case_dir: Path, market: str, owner_answers=None):
         mock_llm=env_mock_llm(),
         owner_answers=owner_answers,
         progress_callback=cb,
+        pause_for_input=True,
+        question_round=question_round,
     )
     st.session_state.run_dir = run_path
     run_dir_holder["path"] = run_path
@@ -114,33 +122,57 @@ def _render_setup_blockers(errors: dict[str, list[str]]):
             st.write(f"- ... and {len(items) - 15} more")
 
 
+def _render_footer_note(mock_on: bool):
+    st.caption(f"Mock mode: {'on' if mock_on else 'off'}")
+
+
+def _render_llm_config_blocker(missing: list[str]):
+    st.error("The app is not ready to run in live mode yet.")
+    st.write(
+        "Mock mode is off, but some required setup details for the AI service are missing. "
+        "A team member needs to finish setup before this check can run."
+    )
+    st.caption("Developer setup details (names only; no values shown):")
+    st.write("Missing: " + ", ".join(missing))
+    st.write(
+        "To run locally without the AI service, set `APP_MOCK_LLM=1` in `.env` or in the command line."
+    )
+
+
 def _render_needs_input(run_dir: str):
     st.warning("We need a few more details from you before we can continue.")
     questions = load_owner_questions(run_dir)
     if not questions:
         st.info("Please refresh to check for the latest questions.")
         return
+    for note in owner_notes(run_dir):
+        st.write(sanitize_display_text(note))
     with st.form("owner_questions_form"):
         answers = {}
         for q in questions:
             qid = str(q.get("id"))
             label = sanitize_display_text(str(q.get("question") or "Please provide more details."))
-            help_text = sanitize_display_text(str(q.get("why_needed") or ""))
-            answers[qid] = st.text_input(label, key=f"q_{qid}", help=help_text or None)
+            answers[qid] = st.text_input(label, key=f"q_{qid}")
         submitted = st.form_submit_button("Send answers")
     if submitted:
         save_owner_answers(run_dir, answers)
-        # accumulate answers in session so reruns (new run folders) can reuse them
+        # Accumulate answers so reruns (new run folders) can reuse them.
         current = dict(st.session_state.get("owner_answers") or {})
         current.update({k: v for k, v in answers.items() if str(v).strip() != ""})
         st.session_state.owner_answers = current
+        st.session_state.owner_question_round = int(st.session_state.get("owner_question_round", 0)) + 1
         st.session_state.run_in_progress = True
         try:
-            case_dir = st.session_state.get("case_dir") or st.session_state.get("temp_case_dir")
+            case_dir = st.session_state.get("temp_case_dir")
             if not case_dir:
                 st.session_state.last_error = "This session expired. Please upload your bills and run the check again."
             else:
-                _run_case(Path(case_dir), st.session_state.get("market", "singapore"), owner_answers=current)
+                _run_case(
+                    Path(case_dir),
+                    st.session_state.get("market", "singapore"),
+                    owner_answers=current,
+                    question_round=st.session_state.owner_question_round,
+                )
         except Exception as e:
             _log("rerun_error", error_type=type(e).__name__)
             st.session_state.last_error = friendly_error_message(e)
@@ -157,6 +189,11 @@ def _render_needs_input(run_dir: str):
 def _render_blocked(status: dict):
     st.error("We could not finish this check yet.")
     st.write(sanitize_display_text(status.get("message") or "Some information is missing. Please check your bills and details, then try again."))
+    items = status.get("owner_message_items") or []
+    if items:
+        st.write("What we found:")
+        for item in items:
+            st.write(f"- {sanitize_display_text(str(item))}")
     st.write("What you can do next:")
     st.write("- Make sure you uploaded clear electricity bills for the full year.")
     st.write("- Check the details you entered (roof area, business size, and local ownership).")
@@ -233,10 +270,17 @@ def main():
         st.write("**Savings range**: a low-to-high estimate, because real savings can change.")
         st.write("**Loan repayments**: the money you pay back each month for a loan.")
 
+    mock_on = env_mock_llm()
+
     errors = config_validation_errors()
     if errors:
         _render_setup_blockers(errors)
+        _render_footer_note(mock_on)
         return
+
+    missing_llm = [] if mock_on else missing_llm_config()
+    if missing_llm:
+        _render_llm_config_blocker(missing_llm)
 
     markets = list_markets()
     market = st.selectbox("Market", options=markets, index=0 if markets else None)
@@ -278,34 +322,43 @@ def main():
     run_clicked = st.button("Run check", disabled=not can_run)
 
     if run_clicked:
-        st.session_state.run_in_progress = True
         st.session_state.last_error = ""
-        st.session_state.progress = {k: "waiting" for k, _ in AGENT_STEPS}
-        temp_case = None
-        try:
-            owner_info = {
-                "roof_area_m2": roof_area,
-                "employees": int(employees),
-                "local_shareholding_pct": local_share / 100.0 if local_share > 1 else local_share,
-                "annual_revenue": annual_revenue,
-                "project_type": project_type.strip() or "rooftop_pv",
-                "synthetic": False,
-            }
-            uploads_payload = [{"name": f.name, "data": f.getvalue()} for f in uploaded]
-            temp_case = create_temp_case(owner_info, uploads_payload)
-            st.session_state.temp_case_dir = str(temp_case)
-            _log("run_started", market=market, upload_count=len(uploads_payload))
-            run_path = _run_case(temp_case, market, owner_answers=load_owner_answers(st.session_state.run_dir) if st.session_state.run_dir else None)
-            st.session_state.run_dir = run_path
-            _log("run_finished", status=read_status(run_path).get("status"))
-        except Exception as e:
-            _log("run_failed", error_type=type(e).__name__)
-            st.session_state.last_error = friendly_error_message(e)
-        finally:
-            cleanup_temp_case(temp_case)
-            st.session_state.temp_case_dir = None
-            st.session_state.run_in_progress = False
-        st.rerun()
+        if not missing_llm:
+            st.session_state.run_in_progress = True
+            st.session_state.progress = {k: "waiting" for k, _ in AGENT_STEPS}
+            st.session_state.owner_question_round = 0
+            st.session_state.owner_answers = {}
+            temp_case = None
+            succeeded = False
+            try:
+                owner_info = {
+                    "roof_area_m2": roof_area,
+                    "employees": int(employees),
+                    "local_shareholding_pct": local_share / 100.0 if local_share > 1 else local_share,
+                    "annual_revenue": annual_revenue,
+                    "project_type": project_type.strip() or "rooftop_pv",
+                    "synthetic": False,
+                }
+                uploads_payload = [{"name": f.name, "data": f.getvalue()} for f in uploaded]
+                temp_case = create_temp_case(owner_info, uploads_payload)
+                st.session_state.temp_case_dir = str(temp_case)
+                _log("run_started", market=market, upload_count=len(uploads_payload))
+                run_path = _run_case(temp_case, market, owner_answers=None, question_round=0)
+                st.session_state.run_dir = run_path
+                succeeded = True
+                _log("run_finished", status=read_status(run_path).get("status"))
+            except Exception as e:
+                _log("run_failed", error_type=type(e).__name__)
+                st.session_state.last_error = friendly_error_message(e)
+            finally:
+                st.session_state.run_in_progress = False
+                latest = st.session_state.get("run_dir")
+                status = read_status(latest) if latest else {}
+                # Keep the uploaded bills while we may still need owner answers.
+                if not succeeded or status_screen(status.get("status")) != "needs_input":
+                    cleanup_temp_case(temp_case)
+                    st.session_state.temp_case_dir = None
+            st.rerun()
 
     _render_progress()
 
@@ -314,6 +367,7 @@ def main():
 
     run_dir = st.session_state.get("run_dir")
     if not run_dir:
+        _render_footer_note(mock_on)
         return
 
     status = read_status(run_dir)
@@ -337,6 +391,8 @@ def main():
     else:
         st.error(friendly_error_message(status.get("message")))
         _log("ui_error_state", status=status.get("status"))
+
+    _render_footer_note(mock_on)
 
 
 if __name__ == "__main__":

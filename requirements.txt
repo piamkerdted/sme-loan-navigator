@@ -1,4 +1,6 @@
 PyYAML
 pytest
+pypdf
+python-dotenv
 reportlab==4.0.9
 streamlit

@@ -20,6 +20,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 from tools import TOOL_REGISTRY
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,6 +84,7 @@ class RunLog:
     gates: dict = field(default_factory=dict)
     traces: list = field(default_factory=list)
     llm_calls: list = field(default_factory=list)
+    synthetic: bool = False
 
     def to_dict(self):
         return _jsonable(self)
@@ -174,35 +177,32 @@ def _jsonable(obj):
     return obj
 
 
-def _read_dotenv(path: Path = ENV_PATH) -> dict[str, str]:
-    if not path.is_file():
-        return {}
-    data: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key:
-            data[key] = value
-    return data
+def load_env(path: Path | None = None, *, override: bool = False) -> None:
+    """Load .env into os.environ once via python-dotenv.
+
+    ``override=False`` preserves values already set in the process/command line.
+    """
+    env_path = Path(path) if path is not None else ENV_PATH
+    load_dotenv(dotenv_path=env_path, override=override)
 
 
-def _load_llm_config() -> dict[str, str]:
-    env = _read_dotenv(ENV_PATH)
-    model = env.get("LLM_MODEL", "").strip()
-    api_key = env.get("LLM_API_KEY", "").strip()
-    missing = [name for name, val in (("LLM_MODEL", model), ("LLM_API_KEY", api_key)) if not val]
+def missing_llm_config(environ: dict[str, str] | os._Environ[str] | None = None) -> list[str]:
+    env = os.environ if environ is None else environ
+    required = ("LLM_MODEL", "LLM_API_KEY")
+    return [name for name in required if not str(env.get(name, "")).strip()]
+
+
+def _load_llm_config(environ: dict[str, str] | os._Environ[str] | None = None) -> dict[str, str]:
+    env = os.environ if environ is None else environ
+    missing = missing_llm_config(env)
     if missing:
         raise ValueError(
             "Missing required LLM config in .env: " + ", ".join(missing)
         )
     return {
-        "model": model,
-        "api_key": api_key,
-        "base_url": env.get("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"),
+        "model": str(env.get("LLM_MODEL", "")).strip(),
+        "api_key": str(env.get("LLM_API_KEY", "")).strip(),
+        "base_url": str(env.get("LLM_BASE_URL", "https://api.openai.com/v1")).strip().rstrip("/"),
     }
 
 
