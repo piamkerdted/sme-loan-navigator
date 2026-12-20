@@ -59,15 +59,15 @@ def test_agent_writes_trace(tmp_path, agent, inputs):
     assert trace.started_at <= trace.finished_at
 
 
-def test_tool_calls_are_recorded_as_stubs(tmp_path):
+def test_savings_calls_real_deterministic_tools(tmp_path):
     ctx = make_ctx(tmp_path)
     log = make_log()
     savings.SavingsAgent().run(savings.SavingsInput(), log, ctx)
 
     trace = log.traces[-1]
-    assert trace.tool_calls, "savings agent should call pv_model"
-    assert trace.tool_calls[0]["tool"] == "pv_model"
-    assert trace.tool_calls[0]["status"] == "stub"
+    tools = [call["tool"] for call in trace.tool_calls]
+    assert tools[:2] == ["sizing", "pv_model"]
+    assert all(call["status"] == "ok" for call in trace.tool_calls[:2])
 
 
 def test_disallowed_tool_is_rejected(tmp_path):

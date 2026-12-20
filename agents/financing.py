@@ -124,6 +124,15 @@ class FinancingAgent(BaseAgent):
             if not isinstance(opt, dict):
                 continue
             item = dict(opt)
+            entry = catalogue.get(item.get("option_name")) if isinstance(catalogue, dict) else None
+            entry_value = entry.get("value") if isinstance(entry, dict) else {}
+            rate_basis = entry_value.get("rate_basis") if isinstance(entry_value, dict) else None
+            item["rate_basis"] = rate_basis
+            item["rate_note"] = (
+                "Proxy rate: a placeholder until the lender confirms it."
+                if str(rate_basis or "").lower() == "proxy"
+                else None
+            )
             item["verdict"] = _option_verdict(item)
             verdicts[item.get("option_name", f"option_{len(verdicts)+1}")] = item["verdict"]
             # enforce no approval language in notes fields we control
@@ -135,6 +144,8 @@ class FinancingAgent(BaseAgent):
         if result.get("min_options_warning"):
             notes_parts.append(result["min_options_warning"])
         notes_parts.extend(_plain_fee_disclosure(normalized_options))
+        if any(str(opt.get("rate_basis") or "").lower() == "proxy" for opt in normalized_options):
+            notes_parts.append("Some loan rates are proxy rates and are shown as placeholders to confirm with the lender.")
         if not normalized_options:
             notes_parts.append("No financing options were available to compare.")
         # never use forbidden words

@@ -129,6 +129,19 @@ def build_figure_registry(run_log: dict) -> dict[str, Any]:
         verdict = out.get("verdict")
         if verdict:
             reg["savings_verdict"] = verdict
+        for index, assumption in enumerate(out.get("assumptions") or []):
+            if not isinstance(assumption, dict):
+                continue
+            value = assumption.get("value")
+            if _is_number(value):
+                reg[f"savings.assumption.{index}.value"] = value
+        for gate_name, gate in (out.get("gate_results") or {}).items():
+            if not isinstance(gate, dict):
+                continue
+            for field in ("actual", "limit"):
+                value = gate.get(field)
+                if _is_number(value):
+                    reg[f"savings.gate.{gate_name}.{field}"] = value
 
     # Financing
     for t in by_agent.get("financing", []):
@@ -271,15 +284,22 @@ def build_report(run_log: dict, *, synthetic: bool) -> dict[str, str]:
     intake = (by_agent.get("intake") or [{}])[-1].get("output") or {}
     savings = (by_agent.get("savings") or [{}])[-1].get("output") or {}
     financing = (by_agent.get("financing") or [{}])[-1].get("output") or {}
-    qa_flags = []
+    founder = (by_agent.get("founder_review") or [{}])[-1].get("output") or {}
+    challenge_response = founder.get("challenge_response") or []
+    stage_skips = founder.get("stage_skips") or []
+    qa_flags_by_key = {}
     challenge_flags = []
     for t in by_agent.get("qa_redteam", []):
         inp = t.get("inputs") or {}
         out = t.get("output") or {}
         if inp.get("mode") == "challenge":
-            challenge_flags.extend(out.get("flags") or out.get("challenges") or [])
-        else:
-            qa_flags.extend(out.get("flags") or [])
+            challenge_flags.extend(out.get("challenges") or [])
+        for flag in out.get("flags") or []:
+            if not isinstance(flag, dict):
+                continue
+            key = (flag.get("type"), (flag.get("evidence") or {}).get("period"))
+            qa_flags_by_key[key] = flag
+    qa_flags = list(qa_flags_by_key.values())
 
     savings_verdict = str(savings.get("verdict") or "").strip().lower()
     financing_skipped = bool(financing.get("skipped")) or savings_verdict != "recommended"
@@ -317,6 +337,8 @@ def build_report(run_log: dict, *, synthetic: bool) -> dict[str, str]:
         savings=savings,
         intake=intake,
         qa_flags=qa_flags,
+        challenge_response=challenge_response,
+        stage_skips=stage_skips,
         has_proxy_rate=has_proxy_rate,
         has_referral_fee=has_referral_fee,
         has_unresolved_other_criteria=has_unresolved_other_criteria,
@@ -331,6 +353,8 @@ def build_report(run_log: dict, *, synthetic: bool) -> dict[str, str]:
         intake=intake,
         qa_flags=qa_flags,
         challenge_flags=challenge_flags,
+        challenge_response=challenge_response,
+        stage_skips=stage_skips,
         has_proxy_rate=has_proxy_rate,
         has_referral_fee=has_referral_fee,
         has_unresolved_other_criteria=has_unresolved_other_criteria,
@@ -366,7 +390,7 @@ def build_report(run_log: dict, *, synthetic: bool) -> dict[str, str]:
     }
 
 
-def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_skipped, financing, savings, intake, qa_flags, has_proxy_rate, has_referral_fee, has_unresolved_other_criteria):
+def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_skipped, financing, savings, intake, qa_flags, challenge_response, stage_skips, has_proxy_rate, has_referral_fee, has_unresolved_other_criteria):
     syn = "SYNTHETIC (test data, not a real company)\n\n" if synthetic else ""
     lines = [f"# Owner summary\n\n{syn}"]
     lines.append("Estimates only, not financial advice; no lender approval is implied.\n\n")
@@ -377,6 +401,7 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
         lines.append("- Current annual electricity bill: not available from the bills provided.\n")
 
     if savings_verdict == "recommended" and "annual_savings_low" in registry and "annual_savings_high" in registry:
+        lines.append(f"- Result: {savings_verdict or 'recommended'}.\n")
         lines.append("- Expected yearly saving (range): {{fig:annual_savings_low}} to {{fig:annual_savings_high}}.\n")
         if "payback_base" in registry:
             lines.append("- Payback time (base case): {{fig:payback_base}} years.\n")
@@ -396,14 +421,27 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
             lines.append("- Financing was not run because the savings check was not recommended.\n")
     else:
         # not recommended / needs more data
-        reason = "the savings check did not show a clear enough result right now"
+        reasons = [str(r) for r in (savings.get("reasons") or []) if str(r).strip()]
+        reason = " ".join(reasons) or "the savings check did not show a clear enough result right now"
         if savings_verdict == "needs more data":
             reason = "we do not have enough data yet to make a reliable estimate"
-        elif savings_verdict == "not recommended now":
-            reason = "the estimated savings do not clearly cover the costs under the current checks"
-        lines.append(f"- Result: not recommended now. Plain-language reason: {reason}.\n")
+        lines.append(f"- Result: {savings_verdict or 'needs more data'}. Plain-language reason: {reason.rstrip('.')}.\n")
         lines.append("- What data or change would help: provide a full year of bills, confirm roof size and site details, and check the latest electricity rate and installer quote.\n")
         lines.append("- Financing section: not included because the savings result is not recommended.\n")
+
+    lines.append("\n## Checks and answers\n")
+    if challenge_response:
+        for item in challenge_response[:10]:
+            if not isinstance(item, dict):
+                continue
+            message = str(item.get("message") or "A check was raised.").strip()
+            response = str(item.get("response") or "No response was recorded.").strip()
+            lines.append(f"- Check: {message} Answer: {response}\n")
+    else:
+        lines.append("- No extra checks were raised.\n")
+    for skip in stage_skips[:10]:
+        if isinstance(skip, dict):
+            lines.append(f"- Skipped {skip.get('stage', 'a stage')}: {str(skip.get('reason', 'not run')).rstrip('.')}.\n")
 
     lines.append("\n## Key uncertainties\n")
     uncertainties = []
@@ -424,7 +462,7 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
     return "".join(lines)
 
 
-def _application_pack_template(*, registry, synthetic, savings_verdict, financing_skipped, financing, savings, intake, qa_flags, challenge_flags, has_proxy_rate, has_referral_fee, has_unresolved_other_criteria):
+def _application_pack_template(*, registry, synthetic, savings_verdict, financing_skipped, financing, savings, intake, qa_flags, challenge_flags, challenge_response, stage_skips, has_proxy_rate, has_referral_fee, has_unresolved_other_criteria):
     syn = "SYNTHETIC (test data, not a real company)\n\n" if synthetic else ""
     lines = [f"# Application pack\n\n{syn}"]
     lines.append("Estimates only, not financial advice; no lender approval is implied.\n\n")
@@ -449,6 +487,20 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
     else:
         lines.append("- No QA flags were recorded.\n")
 
+    lines.append("\n## Red-team challenges and responses\n")
+    if challenge_response:
+        for item in challenge_response[:10]:
+            if not isinstance(item, dict):
+                continue
+            message = str(item.get("message") or "A check was raised.").strip()
+            response = str(item.get("response") or "No response was recorded.").strip()
+            lines.append(f"- Check: {message} Answer: {response}\n")
+    else:
+        lines.append("- No extra challenges were recorded.\n")
+    for skip in stage_skips[:10]:
+        if isinstance(skip, dict):
+            lines.append(f"- Skipped {skip.get('stage', 'a stage')}: {str(skip.get('reason', 'not run')).rstrip('.')}.\n")
+
     lines.append("\n## Project case (ranges and assumptions)\n")
     if "annual_savings_low" in registry and "annual_savings_high" in registry:
         lines.append("- Expected yearly saving range: {{fig:annual_savings_low}} to {{fig:annual_savings_high}}.\n")
@@ -456,13 +508,29 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
         lines.append("- Payback range: {{fig:payback_low}} to {{fig:payback_high}} years.\n")
     assumptions = savings.get("assumptions") or []
     if assumptions:
-        for a in assumptions[:10]:
-            if isinstance(a, dict):
-                lines.append(f"- Assumption: {a.get('name','assumption')} = {a.get('value','')}. {a.get('note','')}\n")
-            else:
-                lines.append(f"- Assumption: {a}\n")
+        for index, a in enumerate(assumptions[:10]):
+            if not isinstance(a, dict):
+                continue
+            key = f"savings.assumption.{index}.value"
+            value = f"{{{{fig:{key}}}}}" if key in registry else str(a.get("value", "not available"))
+            source = str(a.get("source_file") or a.get("source") or "logged tool output")
+            date = str(a.get("effective_date") or "")
+            suffix = f" Source: {source}." + (f" Effective: {date}." if date else "")
+            lines.append(f"- Assumption: {a.get('name','assumption')} = {value}.{suffix}\n")
     else:
         lines.append("- Assumptions: see savings tool output in run_log.json.\n")
+
+    gate_results = savings.get("gate_results") or {}
+    if gate_results:
+        lines.append("\n## Savings checks (actual vs limit)\n")
+        for gate_name, gate in gate_results.items():
+            if not isinstance(gate, dict):
+                continue
+            actual_key = f"savings.gate.{gate_name}.actual"
+            limit_key = f"savings.gate.{gate_name}.limit"
+            actual = f"{{{{fig:{actual_key}}}}}" if actual_key in registry else "not available"
+            limit = f"{{{{fig:{limit_key}}}}}" if limit_key in registry else "not available"
+            lines.append(f"- {gate_name}: actual {actual}, limit {limit}.\n")
 
     lines.append("\n## Financial summary\n")
     if "capex_base" in registry:
@@ -474,7 +542,7 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
     lines.append("\n## Financing comparison and verdicts\n")
     if financing_skipped or not financing.get("options"):
         reason = financing.get("notes") or "Financing was not run because the savings verdict was not recommended."
-        lines.append(f"- Financing not included: {reason}\n")
+        lines.append(f"- Financing not included: {str(reason).rstrip('.')}.\n")
         if has_proxy_rate:
             lines.append("- Rate note: any proxy rate is a placeholder rate and must be confirmed with the lender.\n")
     else:
@@ -482,13 +550,15 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
             name = opt.get("option_name", "option")
             verdict = opt.get("verdict", "uncertain")
             lines.append(f"- {name}: verdict {verdict}.\n")
+            if opt.get("rate_basis"):
+                lines.append(f"  - Rate basis: {opt['rate_basis']}.\n")
             if has_proxy_rate:
                 lines.append("  - Rate note: any proxy rate is shown as a placeholder rate and must be confirmed with the lender.\n")
             if (opt.get("referral_fee_to_us_share") or 0) and float(opt.get("referral_fee_to_us_share") or 0) > 0:
                 lines.append("  - Referral fee disclosure: we may receive a referral fee for this option; it is disclosed here in plain language and does not affect the ranking.\n")
             for u in ((opt.get("eligibility") or {}).get("unknown") or []):
                 if u.get("criterion") == "other_criteria":
-                    lines.append(f"  - To confirm with the lender: {u.get('expected')}\n")
+                    lines.append("  - A lender-specific criterion is to confirm with the lender.\n")
         if has_unresolved_other_criteria:
             lines.append("- Unresolved lender criteria are listed as to confirm with the lender.\n")
 
@@ -498,7 +568,7 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
         for u in ((opt.get("eligibility") or {}).get("unknown") or []):
             if u.get("criterion") == "other_criteria":
                 found = True
-                lines.append(f"- {opt.get('option_name','option')}: {u.get('expected')} (to confirm with the lender)\n")
+                lines.append(f"- {opt.get('option_name','option')}: a lender-specific criterion (to confirm with the lender)\n")
     if not found:
         lines.append("- No lender-specific criteria recorded; confirm final terms with the lender.\n")
 

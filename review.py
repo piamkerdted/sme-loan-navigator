@@ -46,12 +46,27 @@ def review_summary(run_dir: str | Path) -> dict:
     run_log = load_run_log(run_dir)
     founder = _latest_trace(run_log, "founder_review") or {}
     out = founder.get("output") or {}
+    stage_skips = out.get("stage_skips")
+    if stage_skips is None:
+        stage_skips = [
+            {
+                "stage": trace.get("agent"),
+                "reason": (trace.get("output") or {}).get("reason") or "This stage did not run.",
+            }
+            for trace in run_log.get("traces") or []
+            if trace.get("status") == "skipped"
+        ]
     return {
         "run_id": run_log.get("run_id"),
         "status": run_log.get("status"),
+        "savings_verdict": out.get("savings_verdict", ""),
+        "savings_reasons": out.get("savings_reasons", []),
+        "gate_results": out.get("gate_results", {}),
         "escalation_flags": out.get("escalation_flags", []),
         "open_qa_flags": out.get("open_qa_flags", []),
+        "challenges": out.get("challenges", []),
         "challenge_response": out.get("challenge_response", []),
+        "stage_skips": stage_skips,
         "financing_verdicts": out.get("financing_verdicts", []),
         "proxy_values": out.get("proxy_values", []),
         "drafts": out.get("drafts", {}),
@@ -62,6 +77,9 @@ def print_review(run_dir: str | Path) -> dict:
     summary = review_summary(run_dir)
     print(f"Run: {summary['run_id']}")
     print(f"Status: {summary['status']}")
+    print(f"\nSavings verdict: {summary['savings_verdict'] or '- none'}")
+    for reason in summary["savings_reasons"] or []:
+        print(f"- Reason: {reason}")
     print("\nEscalation flags:")
     for item in summary["escalation_flags"] or ["- none"]:
         print(f"- {item}")
@@ -70,7 +88,16 @@ def print_review(run_dir: str | Path) -> dict:
         print(f"- {item}")
     print("\nChallenge / response:")
     for item in summary["challenge_response"] or ["- none"]:
-        print(f"- {item}")
+        if isinstance(item, dict):
+            print(f"- {item.get('message', 'challenge')} -> {item.get('response', 'no response recorded')}")
+        else:
+            print(f"- {item}")
+    print("\nSkipped stages:")
+    for item in summary["stage_skips"] or ["- none"]:
+        if isinstance(item, dict):
+            print(f"- {item.get('stage', 'stage')}: {item.get('reason', 'not run')}")
+        else:
+            print(f"- {item}")
     print("\nFinancing verdicts:")
     for item in summary["financing_verdicts"] or ["- none"]:
         print(f"- {item}")

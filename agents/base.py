@@ -129,7 +129,9 @@ MOCK_FIXTURES = {
         },
     },
     "savings": {
-        "tool_calls": [{"tool": "pv_model", "args": {}}],
+        # In mock mode the agent calls sizing and pv_model itself using the
+        # deterministic rule below; the fixture supplies no numbers.
+        "tool_calls": [],
         "output": {
             "ranges": {},
             "figures": [],
@@ -139,7 +141,8 @@ MOCK_FIXTURES = {
         },
     },
     "financing": {
-        "tool_calls": [{"tool": "compare_loans", "args": {}}],
+        # compare_loans is called directly from the config catalogue in mock mode.
+        "tool_calls": [],
         "output": {
             "options": [],
             "verdicts": {},

@@ -123,6 +123,18 @@ def test_build_fails_on_typed_number_via_build_report(monkeypatch):
     assert "numbers not produced by placeholders" in str(exc.value).lower()
 
 
+def test_lender_criteria_notes_do_not_leak_numbers_from_config_text():
+    log = base_run_log("recommended")
+    option = log["traces"][2]["output"]["options"][0]
+    option["eligibility"]["unknown"][0]["expected"] = (
+        "Loan cap conflicts across sources (S$30m page vs 2026 factsheet)"
+    )
+    report = build_report(log, synthetic=True)
+    for text in (report["owner_summary"], report["application_pack"]):
+        assert "30" not in text
+        assert "to confirm with the lender" in text.lower()
+
+
 def test_mandatory_disclosures_present_and_synthetic_label():
     report = build_report(base_run_log("recommended"), synthetic=True)
     for text in (report["owner_summary"], report["application_pack"]):

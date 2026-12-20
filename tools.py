@@ -44,6 +44,16 @@ def _gate_value(gates: dict, name: str):
     return None
 
 
+def _gate_limit(gates: dict, name: str):
+    """Read a limit from either a raw gates map or a config entry map."""
+    if not isinstance(gates, dict):
+        return None
+    entry = gates.get(name)
+    if isinstance(entry, dict):
+        return _gate_value(gates, name)
+    return entry
+
+
 def _as_float(value, field_name: str) -> float:
     if isinstance(value, bool) or value is None:
         raise ValueError(f"{field_name} must be a number")
@@ -580,13 +590,347 @@ def monthly_summary(bill_records: list[dict], months_expected: list[str] | None 
     }
 
 
-def pv_model(*args, **kwargs):
-    """Rooftop PV savings case: payback = capex / annual savings.
+def _pv_value(entry, bucket=None):
+    """Read a config entry's value, optionally one bound of a low/base/high map."""
+    value = entry.get("value") if isinstance(entry, dict) else entry
+    if bucket is not None and isinstance(value, dict):
+        return value.get(bucket)
+    return value
 
-    Intended to return low/base/high ranges and every assumption, never a
-    single point. Stub only.
+
+def _needs_more_data(reason):
+    return {"status": "needs_more_data", "reason": reason, "options": [], "gate_results": {}}
+
+
+def sizing(market, roof_area_m2=None, annual_kwh=None, *, baseline=None):
+    """Size a rooftop PV system: the smaller of roof capacity and site use.
+
+    Roof capacity uses the configured roof area per kWp. Site use uses the
+    measured annual kWh divided by the configured base-case generation per
+    kWp. No number is invented here; every input comes from config or baseline.
     """
-    raise NotImplementedError("pv_model is a stub")
+    try:
+        cfg = _market_config(market)
+    except FileNotFoundError:
+        return _needs_more_data("market config is missing")
+
+    pv = cfg.get("pv") or {}
+    roof_entry = pv.get("roof_m2_per_kwp") or {}
+    gen_entry = pv.get("annual_generation_kwh_per_kwp") or {}
+    roof_per_kwp = _safe_float(_pv_value(roof_entry))
+    gen_per_kwp = _safe_float(_pv_value(gen_entry, "base"))
+
+    if annual_kwh is None and isinstance(baseline, dict):
+        annual_kwh = _safe_float(((baseline.get("totals") or {}).get("kwh") or {}).get("value"))
+    annual_kwh = _safe_float(annual_kwh)
+    roof_area = _safe_float(roof_area_m2)
+
+    if roof_per_kwp is None or roof_per_kwp <= 0 or gen_per_kwp is None or gen_per_kwp <= 0:
+        return _needs_more_data("roof or generation config is missing or invalid")
+    if roof_area is None or roof_area <= 0:
+        return _needs_more_data("roof area is missing")
+    if annual_kwh is None or annual_kwh <= 0:
+        return _needs_more_data("annual electricity baseline is missing")
+
+    roof_capacity = round(roof_area / roof_per_kwp, 2)
+    site_use = round(annual_kwh / gen_per_kwp, 2)
+    system = round(min(roof_capacity, site_use), 2)
+    return {
+        "status": "ok",
+        "market": market,
+        "roof_area_m2": roof_area,
+        "annual_kwh": annual_kwh,
+        "roof_m2_per_kwp": roof_per_kwp,
+        "generation_kwh_per_kwp": gen_per_kwp,
+        "roof_capacity_kwp": roof_capacity,
+        "site_use_kwp": site_use,
+        "system_kwp": system,
+        "tag": "estimated",
+        "source": f"config/{market}.yaml",
+        "effective_date": roof_entry.get("effective_date") if isinstance(roof_entry, dict) else None,
+    }
+
+
+def pv_model(market, annual_kwh, annual_bill, system_kwp, *, assumptions=None, baseline=None, gates=None, today=None, assumption_scope="all"):
+    """Deterministic low/base/high rooftop PV savings case from config bounds.
+
+    Assumption buckets select low/base/high config values. Callers may override
+    a bucket for all cases, or only the base case when assumption_scope is
+    "base_only" (used for conservative revisions). Low and high cases always use
+    the configured bounds. Every returned number comes from config, the baseline,
+    or the sizing tool.
+    """
+    try:
+        cfg = _market_config(market)
+    except FileNotFoundError:
+        return _needs_more_data("market config is missing")
+
+    pv = cfg.get("pv") or {}
+    capex_entry = pv.get("capex_per_kwp") or {}
+    gen_entry = pv.get("annual_generation_kwh_per_kwp") or {}
+    self_entry = pv.get("self_consumption_share") or {}
+    credit_entry = pv.get("export_credit_per_kwh") or {}
+    opex_entry = pv.get("annual_opex_per_kwp") or {}
+    tariff_entry = cfg.get("tariff_per_kwh") or {}
+
+    annual_kwh = _safe_float(annual_kwh)
+    annual_bill = _safe_float(annual_bill)
+    system = _safe_float(system_kwp)
+    if annual_kwh is None or annual_kwh <= 0:
+        return _needs_more_data("annual electricity baseline is missing")
+    if system is None or system <= 0:
+        return _needs_more_data("system size is missing")
+
+    valid_buckets = {"low", "base", "high"}
+    scope = assumption_scope if assumption_scope in ("all", "base_only") else None
+    if scope is None:
+        return _needs_more_data("assumption scope is invalid")
+    overrides = assumptions if isinstance(assumptions, dict) else {}
+    for key, bucket in overrides.items():
+        if key not in ("capex", "generation", "self_consumption", "export_credit"):
+            return _needs_more_data("assumption name is invalid")
+        if bucket not in valid_buckets:
+            return _needs_more_data("assumption value is invalid")
+
+    tariff = _safe_float(_pv_value(tariff_entry))
+    opex_per_kwp = _safe_float(_pv_value(opex_entry))
+    export_allowed = bool(_pv_value(pv.get("export_allowed")))
+    if tariff is None or opex_per_kwp is None:
+        return _needs_more_data("tariff or operating cost config is missing")
+
+    templates = {
+        "low": {"capex": "high", "generation": "low", "self_consumption": "low", "export_credit": "low"},
+        "base": {"capex": "base", "generation": "base", "self_consumption": "base", "export_credit": "base"},
+        "high": {"capex": "low", "generation": "high", "self_consumption": "high", "export_credit": "high"},
+    }
+    scenarios = {}
+    for case_name, template in templates.items():
+        case_overrides = overrides if scope == "all" or case_name == "base" else {}
+        buckets = {**template, **case_overrides}
+        capex_per_kwp = _safe_float(_pv_value(capex_entry, buckets["capex"]))
+        gen_per_kwp = _safe_float(_pv_value(gen_entry, buckets["generation"]))
+        self_share = _safe_float(_pv_value(self_entry, buckets["self_consumption"]))
+        credit = _safe_float(_pv_value(credit_entry, buckets["export_credit"]))
+        if None in (capex_per_kwp, gen_per_kwp, self_share, credit):
+            return _needs_more_data("PV config bound is missing")
+        if self_share < 0 or self_share > 1:
+            return _needs_more_data("self-consumption assumption is invalid")
+
+        capex = round(system * capex_per_kwp, 2)
+        generation = round(system * gen_per_kwp, 2)
+        onsite = round(generation * self_share, 2)
+        exported = round(generation - onsite, 2) if export_allowed else 0.0
+        avoided = round(onsite * tariff, 2)
+        export_income = round(exported * credit, 2) if export_allowed else 0.0
+        opex = round(system * opex_per_kwp, 2)
+        annual_savings = round(avoided + export_income - opex, 2)
+        scenarios[case_name] = {
+            "capex": capex,
+            "capex_per_kwp": capex_per_kwp,
+            "annual_generation_kwh": generation,
+            "generation_kwh_per_kwp": gen_per_kwp,
+            "self_consumption_share": self_share,
+            "onsite_kwh": onsite,
+            "exported_kwh": exported,
+            "export_credit_per_kwh": credit,
+            "avoided_grid_cost": avoided,
+            "export_income": export_income,
+            "annual_opex": opex,
+            "annual_savings": annual_savings,
+            "payback_years": round(capex / annual_savings, 2) if annual_savings > 0 else None,
+            "assumption_buckets": dict(buckets),
+        }
+
+    base_savings = scenarios["base"]["annual_savings"]
+    if base_savings <= 0:
+        return _needs_more_data("base-case annual savings are not positive")
+
+    gate_cfg = gates if isinstance(gates, dict) and gates else _gates_config()
+    missing = (baseline or {}).get("missing_months") or []
+    months_expected = (baseline or {}).get("months_expected") or []
+    expected_count = len(months_expected) if isinstance(months_expected, (list, tuple)) else 12
+    expected_count = expected_count or 12
+    estimated_share = round(len(missing) / expected_count, 4)
+    comp_entry = (baseline or {}).get("completeness") or {}
+    if isinstance(comp_entry, dict) and isinstance(comp_entry.get("completeness"), dict):
+        comp_entry = comp_entry["completeness"]
+    completeness_value = _safe_float(comp_entry.get("value") if isinstance(comp_entry, dict) else None)
+
+    range_width = round(
+        (scenarios["high"]["annual_savings"] - scenarios["low"]["annual_savings"]) / base_savings, 4
+    )
+    payback_base = scenarios["base"]["payback_years"]
+    gate_results = {
+        "worth_it": {
+            "actual": payback_base,
+            "limit": _gate_limit(gate_cfg, "worth_it"),
+            "pass": payback_base is not None and payback_base <= float(_gate_limit(gate_cfg, "worth_it") or 0),
+            "applies_to": "base",
+            "evaluated_in": "savings",
+        },
+        "max_savings_range_width": {
+            "actual": range_width,
+            "limit": _gate_limit(gate_cfg, "max_savings_range_width"),
+            "pass": range_width <= float(_gate_limit(gate_cfg, "max_savings_range_width") or 0),
+            "applies_to": "configured low/high bounds",
+            "evaluated_in": "savings",
+        },
+        "max_estimated_share": {
+            "actual": estimated_share,
+            "limit": _gate_limit(gate_cfg, "max_estimated_share"),
+            "pass": estimated_share <= float(_gate_limit(gate_cfg, "max_estimated_share") or 0),
+            "applies_to": "bill baseline",
+            "evaluated_in": "savings",
+        },
+        "min_dscr_low_case": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "min_dscr_low_case"),
+            "pass": None,
+            "applies_to": "true low case with proxy loan terms",
+            "evaluated_in": "savings",
+            "note": "DSCR = true low-case savings / annual debt service on the proxy loan terms in config.",
+        },
+        "affordability": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "affordability"),
+            "pass": None,
+            "applies_to": "annual debt service / base-case savings",
+            "evaluated_in": "savings",
+            "note": "Affordability = annual debt service / base-case savings on the proxy loan terms in config.",
+        },
+        "min_completeness": {
+            "actual": completeness_value,
+            "limit": _gate_limit(gate_cfg, "min_completeness"),
+            "pass": (completeness_value is not None and completeness_value >= float(_gate_limit(gate_cfg, "min_completeness") or 0)) if completeness_value is not None else None,
+            "applies_to": "bill baseline",
+            "evaluated_in": "savings",
+        },
+        "max_owner_question_rounds": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "max_owner_question_rounds"),
+            "pass": None,
+            "applies_to": "owner question loop",
+            "evaluated_in": "orchestrator",
+            "note": "Process gate checked before savings runs.",
+        },
+        "min_eligibility_evidence": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "min_eligibility_evidence"),
+            "pass": None,
+            "applies_to": "eligibility evidence",
+            "evaluated_in": "qa_redteam/financing",
+            "note": "Checked before any eligibility claim is allowed.",
+        },
+        "min_options_shown": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "min_options_shown"),
+            "pass": None,
+            "applies_to": "financing options",
+            "evaluated_in": "financing",
+            "note": "Evaluated by compare_loans.",
+        },
+        "review_days": {
+            "actual": None,
+            "limit": _gate_limit(gate_cfg, "review_days"),
+            "pass": None,
+            "applies_to": "config freshness",
+            "evaluated_in": "config validator",
+            "note": "Checked when config entries are validated.",
+        },
+    }
+
+    loan_to_cost = _safe_float(_pv_value(pv.get("loan_to_cost")))
+    loan_rate = _safe_float(_pv_value(pv.get("interest_rate")))
+    loan_tenor = _safe_float(_pv_value(pv.get("tenor_years")))
+    if None not in (loan_to_cost, loan_rate, loan_tenor) and loan_tenor > 0:
+        proxy_terms = {"interest_rate": loan_rate, "promo_rate": loan_rate, "promo_months": 0}
+        base_loan = scenarios["base"]["capex"] * loan_to_cost
+        low_loan = scenarios["low"]["capex"] * loan_to_cost
+        base_service = _loan_schedule(proxy_terms, base_loan, int(loan_tenor))["annual_debt_service_max"]
+        low_service = _loan_schedule(proxy_terms, low_loan, int(loan_tenor))["annual_debt_service_max"]
+        affordability_value = round(base_service / base_savings, 4) if base_savings > 0 else None
+        dscr_low_value = round(scenarios["low"]["annual_savings"] / low_service, 4) if low_service > 0 else None
+        min_dscr_limit = _safe_float(_gate_limit(gate_cfg, "min_dscr_low_case"))
+        affordability_limit = _safe_float(_gate_limit(gate_cfg, "affordability"))
+        gate_results["min_dscr_low_case"]["actual"] = dscr_low_value
+        gate_results["min_dscr_low_case"]["pass"] = (
+            dscr_low_value is not None and min_dscr_limit is not None and dscr_low_value >= min_dscr_limit
+        )
+        gate_results["affordability"]["actual"] = affordability_value
+        gate_results["affordability"]["pass"] = (
+            affordability_value is not None and affordability_limit is not None and affordability_value <= affordability_limit
+        )
+
+    reasons = []
+    if gate_results["worth_it"]["pass"] is False:
+        reasons.append("Payback is longer than the allowed limit.")
+    if gate_results["max_savings_range_width"]["pass"] is False:
+        reasons.append("The savings estimate is too uncertain. Narrower, sourced ranges for yield, self-consumption and export credit are needed.")
+    if gate_results["max_estimated_share"]["pass"] is False:
+        reasons.append("Too much of the electricity baseline is estimated.")
+    if gate_results["min_completeness"]["pass"] is False:
+        reasons.append("The bill coverage does not meet the completeness limit.")
+
+    verdict = "recommended" if all(g["pass"] is True for g in gate_results.values() if g.get("evaluated_in") == "savings") and all(g["pass"] is not False for g in gate_results.values()) else "not recommended now"
+    assumptions = [
+        {"name": "system_kwp", "value": system, "bucket": None,
+         "source": f"config/{market}.yaml", "effective_date": roof_effective_date(pv)},
+        {"name": "tariff_per_kwh", "value": tariff, "bucket": None,
+         "source": f"config/{market}.yaml", "effective_date": tariff_entry.get("effective_date") if isinstance(tariff_entry, dict) else None},
+        {"name": "annual_opex_per_kwp", "value": opex_per_kwp, "bucket": None,
+         "source": f"config/{market}.yaml", "effective_date": opex_entry.get("effective_date") if isinstance(opex_entry, dict) else None},
+    ]
+    for case_name, case in scenarios.items():
+        assumptions.append({
+            "name": f"{case_name}.capex_per_kwp",
+            "value": case["capex_per_kwp"],
+            "bucket": case["assumption_buckets"]["capex"],
+            "source": f"config/{market}.yaml",
+            "effective_date": capex_entry.get("effective_date") if isinstance(capex_entry, dict) else None,
+        })
+        assumptions.append({
+            "name": f"{case_name}.generation_kwh_per_kwp",
+            "value": case["generation_kwh_per_kwp"],
+            "bucket": case["assumption_buckets"]["generation"],
+            "source": f"config/{market}.yaml",
+            "effective_date": gen_entry.get("effective_date") if isinstance(gen_entry, dict) else None,
+        })
+        assumptions.append({
+            "name": f"{case_name}.self_consumption_share",
+            "value": case["self_consumption_share"],
+            "bucket": case["assumption_buckets"]["self_consumption"],
+            "source": f"config/{market}.yaml",
+            "effective_date": self_entry.get("effective_date") if isinstance(self_entry, dict) else None,
+        })
+        assumptions.append({
+            "name": f"{case_name}.export_credit_per_kwh",
+            "value": case["export_credit_per_kwh"],
+            "bucket": case["assumption_buckets"]["export_credit"],
+            "source": f"config/{market}.yaml",
+            "effective_date": credit_entry.get("effective_date") if isinstance(credit_entry, dict) else None,
+        })
+
+    return {
+        "status": "ok",
+        "verdict": verdict,
+        "reasons": reasons,
+        "ranges": scenarios,
+        "scenarios": scenarios,
+        "gate_results": gate_results,
+        "assumptions": assumptions,
+        "annual_kwh": annual_kwh,
+        "annual_bill": annual_bill,
+        "system_kwp": system,
+        "tariff_per_kwh": tariff,
+        "tariff_effective_date": tariff_entry.get("effective_date") if isinstance(tariff_entry, dict) else None,
+        "export_allowed": export_allowed,
+        "source": f"config/{market}.yaml",
+    }
+
+
+def roof_effective_date(pv: dict):
+    entry = pv.get("roof_m2_per_kwp") or {}
+    return entry.get("effective_date") if isinstance(entry, dict) else None
 
 
 def _safe_float(value, default=None):
@@ -1052,6 +1396,7 @@ TOOL_REGISTRY = {
     "completeness": completeness,
     "monthly_summary": monthly_summary,
     "parse_bill_pdfs": parse_bill_pdfs,
+    "sizing": sizing,
     "pv_model": pv_model,
     "compare_loans": compare_loans,
 }

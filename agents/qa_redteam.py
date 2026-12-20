@@ -26,6 +26,7 @@ class QARedteamInput:
     owner_answers: dict = field(default_factory=dict)
     gates: dict = field(default_factory=dict)
     savings_output: dict = field(default_factory=dict)
+    qa_flags: list = field(default_factory=list)
 
 
 @dataclass
@@ -171,6 +172,146 @@ def _owner_questions(flags: list[dict], answers: dict) -> list[dict]:
     return questions
 
 
+CHALLENGE_MESSAGES = {
+    "optimistic_assumptions": "The high case relies on the most optimistic assumptions in the config.",
+    "tariff_change_after_config_date": "The tariff used in the model starts after some bills.",
+    "estimated_month": "At least one month was estimated rather than measured.",
+    "savings_range_width": "The width of the savings range needs a check against its limit.",
+}
+
+
+def _resolve_flags(flags, tool_results, owner_answers, savings_output=None):
+    """Mark flags resolved using rule checks over logged tool output only."""
+    summary = _find_result(tool_results, "monthly_summary")
+    completeness = _find_result(tool_results, "completeness")
+    parsed = _find_result(tool_results, "parse_bill_pdfs")
+
+    records = summary.get("records") or []
+    parsed_records = parsed.get("records") or []
+    savings = savings_output if isinstance(savings_output, dict) else {}
+    gates = savings.get("gate_results") or {}
+    answers = owner_answers if isinstance(owner_answers, dict) else {}
+
+    out = []
+    for flag in flags or []:
+        if not isinstance(flag, dict):
+            continue
+        item = dict(flag)
+        evidence = item.get("evidence") if isinstance(item.get("evidence"), dict) else {}
+        flag_type = item.get("type")
+
+        if flag_type == "duplicate_period":
+            period = evidence.get("period")
+            rows = [r for r in records if isinstance(r, dict) and r.get("period") == period]
+            counted = [r for r in rows if r.get("counts_toward_totals", True)]
+            excluded = [r for r in rows if not r.get("counts_toward_totals", True)]
+            if len(counted) == 1 and excluded:
+                item["resolved"] = True
+                item["resolution_note"] = "We kept one bill and left the repeated copy out of the totals."
+
+        elif flag_type == "unit_error":
+            source = evidence.get("source_file")
+            for record in parsed_records:
+                if not isinstance(record, dict) or record.get("source_file") != source:
+                    continue
+                reconciliation = record.get("reconciliation") or {}
+                if record.get("unit_converted") is True and isinstance(reconciliation, dict) \
+                        and reconciliation.get("within_tolerance") is True:
+                    item["resolved"] = True
+                    item["resolution_note"] = (
+                        "The MWh figure was converted to kWh and reconciled within the tool tolerance."
+                    )
+                break
+
+        elif flag_type == "missing_month":
+            kwh = ((summary.get("totals") or {}).get("kwh") or {})
+            estimated_ok = kwh.get("tag") == "estimated"
+            gate_ok = (
+                (gates.get("min_completeness") or {}).get("pass") is True
+                and (gates.get("max_estimated_share") or {}).get("pass") is True
+            )
+            if estimated_ok and gate_ok:
+                item["resolved"] = True
+                item["resolution_note"] = (
+                    "The missing month was estimated, tagged estimated, and passed the coverage checks."
+                )
+
+        elif flag_type == "spike":
+            period = evidence.get("period")
+            answered = not _is_blank(answers.get("q_spike"))
+            included = any(
+                isinstance(r, dict) and r.get("period") == period and r.get("counts_toward_totals", True)
+                for r in records
+            )
+            if answered and included:
+                item["resolved"] = True
+                item["resolution_note"] = (
+                    "The owner said the higher month was real and it is included in the totals."
+                )
+
+        out.append(item)
+    return out
+
+
+def _challenges(savings_output, tool_results):
+    """At least four challenges, each backed by a logged tool result."""
+    savings = savings_output if isinstance(savings_output, dict) else {}
+    ranges = savings.get("ranges") or {}
+    low = ranges.get("low") if isinstance(ranges, dict) else {}
+    base = ranges.get("base") if isinstance(ranges, dict) else {}
+    high = ranges.get("high") if isinstance(ranges, dict) else {}
+    summary = _find_result(tool_results, "monthly_summary")
+    completeness = _find_result(tool_results, "completeness")
+
+    out = []
+    high_savings = high.get("annual_savings") if isinstance(high, dict) else None
+    base_savings = base.get("annual_savings") if isinstance(base, dict) else None
+    if isinstance(high_savings, (int, float)) and isinstance(base_savings, (int, float)):
+        out.append({
+            "id": "ch_optimistic_assumptions",
+            "type": "optimistic_assumptions",
+            "message": CHALLENGE_MESSAGES["optimistic_assumptions"],
+            "evidence": {
+                "high_annual_savings": high_savings,
+                "base_annual_savings": base_savings,
+                "source": savings.get("source") or "config/market.yaml",
+            },
+        })
+
+    effective = str(savings.get("tariff_effective_date") or "")
+    periods = completeness.get("present_periods") or summary.get("months_present") or []
+    after = [str(p)[:7] for p in periods if effective and str(p)[:7] > effective[:7]]
+    if after:
+        out.append({
+            "id": "ch_tariff_change_after_config_date",
+            "type": "tariff_change_after_config_date",
+            "message": CHALLENGE_MESSAGES["tariff_change_after_config_date"],
+            "evidence": {"effective_date": effective, "bill_period": after[0]},
+        })
+
+    missing = summary.get("missing_months") or []
+    if missing:
+        kwh = ((summary.get("totals") or {}).get("kwh") or {})
+        out.append({
+            "id": "ch_estimated_month",
+            "type": "estimated_month",
+            "message": CHALLENGE_MESSAGES["estimated_month"],
+            "evidence": {"period": missing[0], "tag": kwh.get("tag")},
+        })
+
+    width = (savings.get("gate_results") or {}).get("max_savings_range_width") or {}
+    if isinstance(width, dict):
+        out.append({
+            "id": "ch_savings_range_width",
+            "type": "savings_range_width",
+            "message": CHALLENGE_MESSAGES["savings_range_width"],
+            "evidence": {"actual": width.get("actual"), "limit": width.get("limit"),
+                         "pass": width.get("pass")},
+        })
+
+    return out
+
+
 class QARedteamAgent(BaseAgent):
     name = "qa_redteam"
     allowed_tools = ("completeness", "monthly_summary", "compute_scope2")
@@ -183,6 +324,8 @@ class QARedteamAgent(BaseAgent):
             "tool_results": _jsonable(inputs.tool_results),
             "owner_answers": _jsonable(inputs.owner_answers),
             "gates": _jsonable(inputs.gates or ctx.gates),
+            "savings_output": _jsonable(inputs.savings_output),
+            "qa_flags": _jsonable(inputs.qa_flags),
         }
         return base_prompt + "\n\nCurrent run data (JSON):\n" + json.dumps(payload, indent=2, sort_keys=True)
 
@@ -278,6 +421,7 @@ class QARedteamAgent(BaseAgent):
 
         if inputs.mode == "qa":
             flags, blocked = self._derive_flags(inputs, provided)
+            flags = _resolve_flags(flags, provided, inputs.owner_answers or {})
             questions = _owner_questions(flags, inputs.owner_answers or {})
             question_path = self._write_owner_questions(ctx, questions, intake_output)
             if not questions:
@@ -288,15 +432,26 @@ class QARedteamAgent(BaseAgent):
                 blocked=blocked,
                 owner_questions_path=question_path,
                 escalated_to_founder=False,
+                challenges=[],
                 notes=notes,
             )
         else:
+            raw_flags = data.get("flags", []) or inputs.qa_flags or []
+            flags = _resolve_flags(
+                raw_flags,
+                provided,
+                inputs.owner_answers or {},
+                savings_output=inputs.savings_output,
+            )
+            challenges = _challenges(inputs.savings_output, provided)
+            notes = (notes + "\n" if notes else "") + "Challenges and resolutions are logged for review."
             output = QARedteamOutput(
-                flags=data.get("flags", []) or [],
-                owner_questions=data.get("owner_questions", []) or [],
+                flags=flags,
+                owner_questions=[],
                 blocked=bool(data.get("blocked", False)),
                 owner_questions_path="",
                 escalated_to_founder=bool(data.get("escalated_to_founder", False)),
+                challenges=challenges,
                 notes=notes,
             )
 

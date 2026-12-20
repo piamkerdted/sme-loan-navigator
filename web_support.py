@@ -358,6 +358,48 @@ def savings_verdict(run_dir: str | Path) -> str:
     return ""
 
 
+def review_details(run_dir: str | Path) -> dict[str, Any]:
+    """Plain-language review details for the progress and result screens."""
+    log = read_run_log(run_dir)
+    traces = log.get("traces") or []
+    founder = next((t for t in reversed(traces) if t.get("agent") == "founder_review"), {})
+    out = founder.get("output") or {}
+
+    stage_skips = out.get("stage_skips")
+    if stage_skips is None:
+        stage_skips = [
+            {
+                "stage": t.get("agent"),
+                "reason": (t.get("output") or {}).get("reason") or "This stage did not run.",
+            }
+            for t in traces if t.get("status") == "skipped"
+        ]
+
+    financing_rows = []
+    financing = next((t for t in reversed(traces) if t.get("agent") == "financing"), {})
+    fin_out = financing.get("output") or {}
+    if fin_out.get("skipped"):
+        stage_skips = list(stage_skips) + [{
+            "stage": "financing",
+            "reason": fin_out.get("reason") or "Financing did not run.",
+        }]
+    for opt in fin_out.get("options") or []:
+        if isinstance(opt, dict):
+            financing_rows.append({
+                "option": str(opt.get("option_name") or "option"),
+                "verdict": str(opt.get("verdict") or "uncertain"),
+                "rate_basis": str(opt.get("rate_basis") or ""),
+            })
+
+    return {
+        "verdict": str(out.get("savings_verdict") or savings_verdict(run_dir) or ""),
+        "reasons": list(out.get("savings_reasons") or []),
+        "challenge_response": list(out.get("challenge_response") or []),
+        "stage_skips": list(stage_skips or []),
+        "financing_verdicts": financing_rows,
+    }
+
+
 def is_synthetic_case(case_dir: str | Path) -> bool:
     owner = Path(case_dir) / "owner_info.yaml"
     if not owner.is_file():

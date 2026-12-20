@@ -25,6 +25,7 @@ from web_support import (
     missing_llm_config,
     owner_notes,
     read_status,
+    review_details,
     sanitize_display_text,
     save_owner_answers,
     status_screen,
@@ -200,9 +201,38 @@ def _render_blocked(status: dict):
     st.write("- Try again after adding the missing information.")
 
 
-def _render_pending_review():
+def _render_review_details(run_dir: str):
+    details = review_details(run_dir)
+    st.write(f"Savings result: {sanitize_display_text(details['verdict']) or 'not available yet'}")
+    for reason in details["reasons"]:
+        st.write(f"- {sanitize_display_text(str(reason))}")
+    if details["challenge_response"]:
+        st.write("Checks and answers:")
+        for item in details["challenge_response"]:
+            if not isinstance(item, dict):
+                continue
+            message = sanitize_display_text(str(item.get("message") or "A check was raised."))
+            response = sanitize_display_text(str(item.get("response") or "No response was recorded."))
+            st.write(f"- {message} — {response}")
+    if details["financing_verdicts"]:
+        st.write("Financing verdicts:")
+        for item in details["financing_verdicts"]:
+            st.write(
+                f"- {sanitize_display_text(item['option'])}: "
+                f"{sanitize_display_text(item['verdict'])}"
+                + (f" (rate basis: {sanitize_display_text(item['rate_basis'])})" if item["rate_basis"] else "")
+            )
+    for skip in details["stage_skips"]:
+        if isinstance(skip, dict):
+            stage = sanitize_display_text(str(skip.get("stage") or "a stage"))
+            reason = sanitize_display_text(str(skip.get("reason") or "did not run"))
+            st.write(f"- Skipped {stage}: {reason}")
+
+
+def _render_pending_review(run_dir: str):
     st.info("A reviewer is checking your results.")
     st.write("Your draft is saved. You can come back and press Refresh to see if it is ready.")
+    _render_review_details(run_dir)
     if st.button("Refresh"):
         st.rerun()
 
@@ -232,6 +262,7 @@ def _render_ready(run_dir: str):
     owner_text = sanitize_display_text(owner_path.read_text(encoding="utf-8"))
     st.subheader("Your summary")
     st.markdown(owner_text)
+    _render_review_details(run_dir)
 
     verdict = savings_verdict(run_dir)
     if verdict == "not recommended now":
@@ -383,7 +414,7 @@ def main():
     elif screen == "blocked":
         _render_blocked(status)
     elif screen == "pending_review":
-        _render_pending_review()
+        _render_pending_review(run_dir)
     elif screen == "rejected":
         _render_rejected(status, run_dir)
     elif screen == "ready":

@@ -178,6 +178,7 @@ def _founder_trace(run_log, inputs, status, output):
             lessons_loaded=False,
         )
     )
+    return run_log.traces[-1]
 
 
 def _owner_message_items(reason, intake_payload, owner_info):
@@ -445,14 +446,34 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
 
         _progress(progress_callback, "savings", "running")
         savings_out = SavingsAgent().run(
-            SavingsInput(baseline={}), run_log, ctx
+            SavingsInput(
+                baseline=intake_payload.get("monthly_summary") or {},
+                completeness=intake_payload.get("completeness") or {},
+                intake_output=intake_payload,
+            ),
+            run_log,
+            ctx,
         )
         flow.append("savings")
         _progress(progress_callback, "savings", "done")
 
+        savings_tool_calls = [
+            call for call in run_log.traces[-1].tool_calls if isinstance(call, dict)
+        ]
+        challenge_results = list(tool_results) + savings_tool_calls
         _progress(progress_callback, "qa_redteam:challenge", "running")
         challenge_out = QARedteamAgent().run(
-            QARedteamInput(mode="challenge", gates=gates, savings_output=asdict(savings_out)), run_log, ctx
+            QARedteamInput(
+                mode="challenge",
+                gates=gates,
+                savings_output=asdict(savings_out),
+                qa_flags=list(getattr(qa_out, "flags", []) or []),
+                intake_output=intake_payload,
+                tool_results=challenge_results,
+                owner_answers=owner_answers,
+            ),
+            run_log,
+            ctx,
         )
         flow.append("qa_redteam:challenge")
         _progress(progress_callback, "qa_redteam:challenge", "done")
@@ -461,8 +482,9 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
         savings_response = SavingsAgent().run(
             SavingsInput(
                 baseline=intake_payload.get("monthly_summary") or {},
+                completeness=intake_payload.get("completeness") or {},
                 mode="respond",
-                challenge=getattr(challenge_out, "challenges", []) or [],
+                challenge=list(getattr(challenge_out, "challenges", []) or []),
                 intake_output=intake_payload,
                 previous_output=asdict(savings_out),
                 tool_results=tool_results,
@@ -491,6 +513,10 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             flow.append("financing")
             _progress(progress_callback, "financing", "done")
         else:
+            financing_reason = (
+                "Financing runs only when savings verdict is recommended. "
+                + " ".join(str(r) for r in savings_payload.get("reasons") or [] if str(r).strip()).strip()
+            ).strip()
             run_log.traces.append(
                 AgentTrace(
                     agent="financing",
@@ -499,13 +525,13 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
                     finished_at=now(),
                     inputs={
                         "savings_verdict": savings_verdict or None,
-                        "reason": "Financing runs only when savings verdict is recommended.",
+                        "reason": financing_reason,
                     },
                     tool_calls=[],
                     llm_calls=[],
                     output={
                         "skipped": True,
-                        "reason": "Financing runs only when savings verdict is recommended.",
+                        "reason": financing_reason,
                         "savings_verdict": savings_verdict or None,
                     },
                     prompt_file="prompts/financing.md",
@@ -513,7 +539,7 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
                 )
             )
             from .financing import FinancingOutput
-            financing_out = FinancingOutput(notes="Skipped because savings verdict is not recommended.")
+            financing_out = FinancingOutput(notes=f"Skipped: {financing_reason}")
             flow.append("financing:skipped")
             _progress(progress_callback, "financing", "done")
 
@@ -531,27 +557,45 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
 
         # Founder review gate: collect escalation/QA/challenge/financing/proxy signals.
         escalation_flags = []
-        open_qa_flags = []
+        latest_flags: dict[tuple, dict] = {}
         challenge_summary = []
+        stage_skips = []
         for t in run_log.traces:
+            if t.status == "skipped":
+                stage_skips.append({
+                    "stage": t.agent,
+                    "reason": (t.output or {}).get("reason") or "This stage did not run.",
+                })
             if t.agent != "qa_redteam":
                 continue
             mode = (t.inputs or {}).get("mode")
             out = t.output or {}
-            flags = out.get("flags") or []
             if mode == "challenge":
-                challenge_summary.extend(flags)
-            else:
-                for flag in flags:
-                    if isinstance(flag, dict):
-                        if not flag.get("resolved", False):
-                            open_qa_flags.append(flag)
-                        if flag.get("severity") in ("blocker", "escalation") or flag.get("type") == "escalation":
-                            escalation_flags.append(flag)
-        # include challenge flags as escalation context too when severe
-        for flag in challenge_summary:
-            if isinstance(flag, dict) and flag.get("severity") in ("blocker", "escalation"):
-                escalation_flags.append(flag)
+                for challenge in out.get("challenges") or []:
+                    if isinstance(challenge, dict):
+                        challenge_summary.append(challenge)
+            for flag in out.get("flags") or []:
+                if not isinstance(flag, dict):
+                    continue
+                key = (flag.get("type"), (flag.get("evidence") or {}).get("period"))
+                latest_flags[key] = flag
+                if flag.get("severity") in ("blocker", "escalation") or flag.get("type") == "escalation":
+                    escalation_flags.append(flag)
+
+        open_qa_flags = [flag for flag in latest_flags.values() if not flag.get("resolved", False)]
+        responses_by_id = {
+            str(item.get("id")): item
+            for item in (savings_payload.get("responses") or [])
+            if isinstance(item, dict)
+        }
+        challenge_response = []
+        for challenge in challenge_summary:
+            item = dict(challenge)
+            cid = str(item.get("id") or "")
+            response = responses_by_id.get(cid) or {}
+            item["response"] = response.get("response") or "No response was recorded."
+            item["revision"] = bool(response.get("revision", False))
+            challenge_response.append(item)
 
         financing_payload = asdict(financing_out) if hasattr(financing_out, "__dataclass_fields__") else (financing_out or {})
         financing_verdicts = []
@@ -567,6 +611,8 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
                 "source": opt.get("source"),
                 "effective_date": opt.get("effective_date"),
                 "verified_on": opt.get("verified_on"),
+                "rate_basis": opt.get("rate_basis"),
+                "rate_note": opt.get("rate_note"),
             })
         # proxy values from config/catalogue text in traces
         raw = json.dumps(run_log_dict).lower()
@@ -574,25 +620,39 @@ def run_case(case_dir, market, mock_llm=False, today=None, owner_answers=None, p
             proxy_values.append({"field": "financing.*.rate_basis", "value": "proxy", "note": "Proxy/placeholder rate; confirm with lender."})
 
         run_log.status = "pending_review"
-        _founder_trace(
-            run_log,
-            {"flow": flow},
-            "pending_review",
-            {
-                "verdict": "pending founder review",
-                "flow": flow,
-                "escalation_flags": escalation_flags,
-                "open_qa_flags": open_qa_flags,
-                "challenge_response": challenge_summary,
-                "financing_verdicts": financing_verdicts,
-                "proxy_values": proxy_values,
-                "drafts": {
-                    "owner_summary": asdict(reporter_out).get("owner_summary_draft"),
-                    "application_pack": asdict(reporter_out).get("application_pack_draft"),
-                },
-                "release_blocked_until_approval": True,
+        founder_output = {
+            "verdict": "pending founder review",
+            "flow": flow,
+            "savings_verdict": savings_verdict,
+            "savings_reasons": savings_payload.get("reasons") or [],
+            "gate_results": savings_payload.get("gate_results") or {},
+            "escalation_flags": escalation_flags,
+            "open_qa_flags": open_qa_flags,
+            "challenges": challenge_summary,
+            "challenge_response": challenge_response,
+            "stage_skips": stage_skips,
+            "financing_verdicts": financing_verdicts,
+            "proxy_values": proxy_values,
+            "drafts": {
+                "owner_summary": reporter_out.owner_summary_draft,
+                "application_pack": reporter_out.application_pack_draft,
             },
-        )
+            "release_blocked_until_approval": True,
+        }
+        founder_trace = _founder_trace(run_log, {"flow": flow}, "pending_review", founder_output)
+
+        # Re-render drafts once the founder review details exist, so the
+        # owner summary and pack include the real verdict, challenges and
+        # responses, financing verdicts and skip reasons.
+        from reporting import build_report
+        final_report = build_report(run_log.to_dict(), synthetic=synthetic)
+        Path(reporter_out.owner_summary_draft).write_text(final_report["owner_summary"], encoding="utf-8")
+        Path(reporter_out.application_pack_draft).write_text(final_report["application_pack"], encoding="utf-8")
+        for trace in run_log.traces:
+            if trace.agent == "reporter":
+                trace.output["owner_summary"] = final_report["owner_summary"]
+                trace.output["application_pack"] = final_report["application_pack"]
+
         _orchestrator_trace(run_log, ctx, run_inputs, "pending_review", flow)
         _write_status(
             run_dir,
