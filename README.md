@@ -155,4 +155,4 @@ GitHub: <https://github.com/piamkerdted/sme-loan-navigator>
 - Never commit real SME data or credentials.
 - `.env`, real case data, raw bills, and local uploads are excluded by
   `.gitignore`.
-- Thai outputs are labelled synthetic.
+- All outputs are labelled synthetic.
