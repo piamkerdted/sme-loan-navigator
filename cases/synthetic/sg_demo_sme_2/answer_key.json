@@ -1,0 +1,229 @@
+{
+  "synthetic": true,
+  "market": "singapore",
+  "currency": "SGD",
+  "tariff_per_kwh": 0.2859,
+  "grid_factor_kwh": 0.402,
+  "months_expected": [
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-05",
+    "2026-06",
+    "2026-07",
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11",
+    "2026-12"
+  ],
+  "months_present": [
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-05",
+    "2026-06",
+    "2026-07",
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11",
+    "2026-12"
+  ],
+  "missing_months": [],
+  "coverage": {
+    "months_present": 12,
+    "months_expected": 12,
+    "completeness": 1.0
+  },
+  "duplicates": [],
+  "totals": {
+    "correct_kwh": 508599.0,
+    "correct_cost": 145408.48
+  },
+  "scope2_kg_co2e": 204456.798,
+  "bills": [
+    {
+      "filename": "sg_demo_sme_2_2026-01.pdf",
+      "period": "2026-01",
+      "period_start": "2026-01-01",
+      "period_end": "2026-01-31",
+      "printed_consumption": 42452,
+      "printed_unit": "kWh",
+      "correct_kwh": 42452,
+      "printed_cost": 12137.03,
+      "correct_cost": 12137.03,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-02.pdf",
+      "period": "2026-02",
+      "period_start": "2026-02-01",
+      "period_end": "2026-02-28",
+      "printed_consumption": 43413,
+      "printed_unit": "kWh",
+      "correct_kwh": 43413,
+      "printed_cost": 12411.78,
+      "correct_cost": 12411.78,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-03.pdf",
+      "period": "2026-03",
+      "period_start": "2026-03-01",
+      "period_end": "2026-03-31",
+      "printed_consumption": 42393,
+      "printed_unit": "kWh",
+      "correct_kwh": 42393,
+      "printed_cost": 12120.16,
+      "correct_cost": 12120.16,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-04.pdf",
+      "period": "2026-04",
+      "period_start": "2026-04-01",
+      "period_end": "2026-04-30",
+      "printed_consumption": 46744,
+      "printed_unit": "kWh",
+      "correct_kwh": 46744,
+      "printed_cost": 13364.11,
+      "correct_cost": 13364.11,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-05.pdf",
+      "period": "2026-05",
+      "period_start": "2026-05-01",
+      "period_end": "2026-05-31",
+      "printed_consumption": 44432,
+      "printed_unit": "kWh",
+      "correct_kwh": 44432,
+      "printed_cost": 12703.11,
+      "correct_cost": 12703.11,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-06.pdf",
+      "period": "2026-06",
+      "period_start": "2026-06-01",
+      "period_end": "2026-06-30",
+      "printed_consumption": 42076,
+      "printed_unit": "kWh",
+      "correct_kwh": 42076,
+      "printed_cost": 12029.53,
+      "correct_cost": 12029.53,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-07.pdf",
+      "period": "2026-07",
+      "period_start": "2026-07-01",
+      "period_end": "2026-07-31",
+      "printed_consumption": 41386,
+      "printed_unit": "kWh",
+      "correct_kwh": 41386,
+      "printed_cost": 11832.26,
+      "correct_cost": 11832.26,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-08.pdf",
+      "period": "2026-08",
+      "period_start": "2026-08-01",
+      "period_end": "2026-08-31",
+      "printed_consumption": 42339,
+      "printed_unit": "kWh",
+      "correct_kwh": 42339,
+      "printed_cost": 12104.72,
+      "correct_cost": 12104.72,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-09.pdf",
+      "period": "2026-09",
+      "period_start": "2026-09-01",
+      "period_end": "2026-09-30",
+      "printed_consumption": 40228,
+      "printed_unit": "kWh",
+      "correct_kwh": 40228,
+      "printed_cost": 11501.19,
+      "correct_cost": 11501.19,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-10.pdf",
+      "period": "2026-10",
+      "period_start": "2026-10-01",
+      "period_end": "2026-10-31",
+      "printed_consumption": 39647,
+      "printed_unit": "kWh",
+      "correct_kwh": 39647,
+      "printed_cost": 11335.08,
+      "correct_cost": 11335.08,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-11.pdf",
+      "period": "2026-11",
+      "period_start": "2026-11-01",
+      "period_end": "2026-11-30",
+      "printed_consumption": 40725,
+      "printed_unit": "kWh",
+      "correct_kwh": 40725,
+      "printed_cost": 11643.28,
+      "correct_cost": 11643.28,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    },
+    {
+      "filename": "sg_demo_sme_2_2026-12.pdf",
+      "period": "2026-12",
+      "period_start": "2026-12-01",
+      "period_end": "2026-12-31",
+      "printed_consumption": 42764,
+      "printed_unit": "kWh",
+      "correct_kwh": 42764,
+      "printed_cost": 12226.23,
+      "correct_cost": 12226.23,
+      "flags": [
+        "measured"
+      ],
+      "counts_toward_totals": true
+    }
+  ]
+}

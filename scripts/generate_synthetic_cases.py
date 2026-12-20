@@ -16,6 +16,7 @@ Every page is stamped SYNTHETIC. Re-running is deterministic.
 
 from __future__ import annotations
 
+import argparse
 import calendar
 import json
 import math
@@ -56,6 +57,18 @@ CASE_SPECS = [
         "unit_error_month": 8,
         "spike_month": 10,
         "spike_factor": 2.5,
+    },
+    {
+        # Clean second Singapore case: all 12 months, no injected QA errors,
+        # so the run can reach a savings verdict without owner questions.
+        "key": "sg_demo_sme_2",
+        "market": "singapore",
+        "currency": "SGD",
+        "seed": 20261220,
+        "base_kwh": 42000,
+        "clean": True,
+        "roof_area_m2": 2000,
+        "project_type": "rooftop_pv",
     },
 ]
 
@@ -136,8 +149,13 @@ def build_case(spec):
     currency = spec.get("currency") or config_currency or "XXX"
     rng = random.Random(spec["seed"])
 
+    clean = bool(spec.get("clean"))
     expected_months = list(range(1, 13))
-    present_months = [m for m in expected_months if m != spec["missing_month"]]
+    present_months = (
+        expected_months
+        if clean
+        else [m for m in expected_months if m != spec["missing_month"]]
+    )
 
     bills = []
     total_kwh = 0.0
@@ -146,12 +164,12 @@ def build_case(spec):
     for month in present_months:
         correct_kwh = monthly_kwh(rng, spec["base_kwh"], month)
         flags = ["measured"]
-        if month == spec["spike_month"]:
+        if not clean and month == spec["spike_month"]:
             correct_kwh = int(round(correct_kwh * spec["spike_factor"]))
             flags.append("unexplained_spike")
         correct_cost = round(correct_kwh * tariff, 2)
 
-        if month == spec["unit_error_month"]:
+        if not clean and month == spec["unit_error_month"]:
             printed_consumption = round(correct_kwh / 1000, 1)
             printed_unit = "MWh"
             flags.append("unit_error")
@@ -179,15 +197,22 @@ def build_case(spec):
         total_kwh += correct_kwh
         total_cost += correct_cost
 
-    # Duplicate: a second file for an existing month, same content, not counted.
-    dup_month = spec["duplicate_month"]
-    canonical = next(b for b in bills if b["period"] == f"{YEAR}-{dup_month:02d}")
-    duplicate_entry = dict(canonical)
-    duplicate_entry["filename"] = f"{spec['key']}_{YEAR}-{dup_month:02d}_duplicate.pdf"
-    duplicate_entry["flags"] = ["duplicate"]
-    duplicate_entry["counts_toward_totals"] = False
-    duplicate_entry["duplicate_of"] = canonical["filename"]
-    bills.append(duplicate_entry)
+    duplicates = []
+    if not clean:
+        # Duplicate: a second file for an existing month, same content, not counted.
+        dup_month = spec["duplicate_month"]
+        canonical = next(b for b in bills if b["period"] == f"{YEAR}-{dup_month:02d}")
+        duplicate_entry = dict(canonical)
+        duplicate_entry["filename"] = f"{spec['key']}_{YEAR}-{dup_month:02d}_duplicate.pdf"
+        duplicate_entry["flags"] = ["duplicate"]
+        duplicate_entry["counts_toward_totals"] = False
+        duplicate_entry["duplicate_of"] = canonical["filename"]
+        bills.append(duplicate_entry)
+        duplicates.append({
+            "duplicate_file": duplicate_entry["filename"],
+            "canonical_file": duplicate_entry["duplicate_of"],
+            "period": duplicate_entry["period"],
+        })
 
     answer_key = {
         "synthetic": True,
@@ -197,19 +222,13 @@ def build_case(spec):
         "grid_factor_kwh": grid_factor,
         "months_expected": [f"{YEAR}-{m:02d}" for m in expected_months],
         "months_present": [f"{YEAR}-{m:02d}" for m in present_months],
-        "missing_months": [f"{YEAR}-{spec['missing_month']:02d}"],
+        "missing_months": [] if clean else [f"{YEAR}-{spec['missing_month']:02d}"],
         "coverage": {
             "months_present": len(present_months),
             "months_expected": len(expected_months),
             "completeness": round(len(present_months) / len(expected_months), 4),
         },
-        "duplicates": [
-            {
-                "duplicate_file": duplicate_entry["filename"],
-                "canonical_file": duplicate_entry["duplicate_of"],
-                "period": duplicate_entry["period"],
-            }
-        ],
+        "duplicates": duplicates,
         "totals": {
             "correct_kwh": total_kwh,
             "correct_cost": round(total_cost, 2),
@@ -266,6 +285,10 @@ def build_owner_info(spec):
                 "years_in_business": 6,
             }
         )
+    if spec.get("roof_area_m2") is not None:
+        common["roof_area_m2"] = spec["roof_area_m2"]
+    if spec.get("project_type"):
+        common["project_type"] = spec["project_type"]
     return common
 
 
@@ -294,7 +317,13 @@ def write_case(spec, answer_key, owner_info):
 
 
 def main():
-    for spec in CASE_SPECS:
+    parser = argparse.ArgumentParser(description="Generate synthetic SME cases.")
+    parser.add_argument("--only", default=None, help="Generate only this case key.")
+    args = parser.parse_args()
+    specs = [s for s in CASE_SPECS if args.only is None or s["key"] == args.only]
+    if args.only and not specs:
+        raise SystemExit(f"unknown case key: {args.only}")
+    for spec in specs:
         answer_key, owner_info = build_case(spec)
         write_case(spec, answer_key, owner_info)
         print(f"wrote {OUT_DIR / spec['key']} ({len(answer_key['bills'])} PDFs)")

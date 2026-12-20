@@ -64,6 +64,10 @@ def _completeness():
 
 def test_width_failure_stays_not_recommended_after_response(tmp_path, monkeypatch):
     monkeypatch.setattr(orchestrator, "RUNS_DIR", tmp_path / "runs")
+    # Use a deliberately wide bound so this test still covers the width-failure path.
+    wide = yaml.safe_load(Path("config/singapore.yaml").read_text(encoding="utf-8"))
+    wide["pv"]["annual_generation_kwh_per_kwp"]["value"] = {"low": 1100, "base": 1250, "high": 1500}
+    monkeypatch.setattr(tools, "_market_config", lambda market: wide)
     run = Path(pipeline.run_case(
         "cases/synthetic/sg_demo_sme", "singapore", mock_llm=True, owner_answers=_answers()
     ))
@@ -103,7 +107,8 @@ def test_width_failure_stays_not_recommended_after_response(tmp_path, monkeypatc
 def test_revision_keeps_true_low_high_and_does_not_improve_a_gate(tmp_path, monkeypatch):
     original = yaml.safe_load(Path("config/singapore.yaml").read_text(encoding="utf-8"))
     cfg = copy.deepcopy(original)
-    cfg["pv"]["capex_per_kwp"]["value"] = {"low": 1000, "base": 1100, "high": 1200}
+    # High capex makes payback fail before revision, so a revision is attempted.
+    cfg["pv"]["capex_per_kwp"]["value"] = {"low": 1800, "base": 2000, "high": 2400}
     cfg["pv"]["annual_generation_kwh_per_kwp"]["value"] = {"low": 1200, "base": 1250, "high": 1300}
     cfg["pv"]["self_consumption_share"]["value"] = {"low": 0.83, "base": 0.85, "high": 0.87}
     cfg["pv"]["export_credit_per_kwh"]["value"] = {"low": 0.153, "base": 0.163, "high": 0.173}
@@ -187,3 +192,27 @@ def test_gate_results_lists_every_configured_gate():
         assert "actual" in gate
         assert "limit" in gate
         assert "pass" in gate
+
+
+def test_sg_demo_sme_2_reaches_recommended_and_financing(tmp_path, monkeypatch):
+    monkeypatch.setattr(orchestrator, "RUNS_DIR", tmp_path / "runs")
+    run = Path(pipeline.run_case("cases/synthetic/sg_demo_sme_2", "singapore", mock_llm=True))
+    log = json.loads((run / "run_log.json").read_text(encoding="utf-8"))
+
+    savings_traces = [t for t in log["traces"] if t["agent"] == "savings"]
+    assert savings_traces
+    for trace in savings_traces:
+        out = trace["output"]
+        assert out["verdict"] == "recommended"
+        low = out["ranges"]["low"]["annual_savings"]
+        base = out["ranges"]["base"]["annual_savings"]
+        high = out["ranges"]["high"]["annual_savings"]
+        assert low <= base <= high
+        assert out["gate_results"]["max_savings_range_width"]["pass"] is True
+
+    financing = next(t for t in log["traces"] if t["agent"] == "financing")
+    assert financing["status"] == "ok"
+    assert financing["output"]["options"]
+
+    founder = next(t for t in log["traces"] if t["agent"] == "founder_review")
+    assert founder["output"]["savings_verdict"] == "recommended"

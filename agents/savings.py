@@ -294,9 +294,15 @@ class SavingsAgent(BaseAgent):
             previous_gates = previous.get("gate_results") or {}
             previous_ranges = previous.get("ranges") or {}
 
+            previous_failed = any(
+                gate.get("pass") is False
+                for gate in previous_gates.values()
+                if isinstance(gate, dict)
+            )
             should_revise = bool(
                 result.get("status") == "ok"
                 and "optimistic_assumptions" in challenge_types
+                and previous_failed
                 and previous_gates.get("max_savings_range_width", {}).get("pass") is not False
             )
             if should_revise:

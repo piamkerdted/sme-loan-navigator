@@ -26,9 +26,10 @@ pv:
     effective_date: "2026-12-16"
 
   annual_generation_kwh_per_kwp:
-    value: {low: 1100, base: 1250, high: 1500}
-    source: "Founder estimate between installer-published yields (~1,100 kWh/kWp reference yield, Rezeca; ~1,500 kWh/kWp, Trexon); no independent source found"
-    effective_date: "2026-12-16"
+    value: {low: 1020, base: 1130, high: 1220}
+    source: "Rezeca 2025 measured data: 250+ Singapore rooftop systems (5.5 MWp), median 1,130 kWh/kWp/year, middle half 1,020-1,220, average 1,100. https://www.rezeca.com/insights/singapore-solar-performance-2025"
+    effective_date: "2026-12-17"
+    verified_on: "2026-12-20"
 
   self_consumption_share:    # share of PV output used on site, 0 to 1
     value: {low: 0.70, base: 0.85, high: 0.95}
