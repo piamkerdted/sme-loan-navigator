@@ -281,31 +281,31 @@ def print_review(run_dir: str | Path) -> dict:
     summary = review_summary(run_dir)
     print(f"Run: {summary['run_id']}")
     print(f"Status: {summary['status']}")
-    print(f"\nSavings verdict: {summary['savings_verdict'] or '- none'}")
+    print(f"\nOur recommendation: {summary['savings_verdict'] or '- none'}")
     for reason in summary["savings_reasons"] or []:
         print(f"- Reason: {reason}")
-    print("\nEscalation flags:")
+    print("\nItems needing a founder decision:")
     for item in summary["escalation_flags"] or ["- none"]:
         print(f"- {item}")
-    print("\nQA flags still open:")
+    print("\nData checks still open:")
     for item in summary["open_qa_flags"] or ["- none"]:
         print(f"- {item}")
-    print("\nChallenge / response:")
+    print("\nQuestions raised and answers:")
     for item in summary["challenge_response"] or ["- none"]:
         if isinstance(item, dict):
             print(f"- {item.get('message', 'challenge')} -> {item.get('response', 'no response recorded')}")
         else:
             print(f"- {item}")
-    print("\nSkipped stages:")
+    print("\nSteps that did not run:")
     for item in summary["stage_skips"] or ["- none"]:
         if isinstance(item, dict):
             print(f"- {item.get('stage', 'stage')}: {item.get('reason', 'not run')}")
         else:
             print(f"- {item}")
-    print("\nFinancing verdicts:")
+    print("\nLoan options:")
     for item in summary["financing_verdicts"] or ["- none"]:
         print(f"- {item}")
-    print("\nProxy values:")
+    print("\nPlaceholder values:")
     for item in summary["proxy_values"] or ["- none"]:
         print(f"- {item}")
     return summary

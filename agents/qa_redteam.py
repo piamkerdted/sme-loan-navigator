@@ -173,10 +173,10 @@ def _owner_questions(flags: list[dict], answers: dict) -> list[dict]:
 
 
 CHALLENGE_MESSAGES = {
-    "optimistic_assumptions": "The high case relies on the most optimistic assumptions in the config.",
-    "tariff_change_after_config_date": "The tariff used in the model starts after some bills.",
-    "estimated_month": "At least one month was estimated rather than measured.",
-    "savings_range_width": "The width of the savings range needs a check against its limit.",
+    "optimistic_assumptions": "The best-case estimate uses the most optimistic settings.",
+    "tariff_change_after_config_date": "The electricity price we used may be newer than some of your bills.",
+    "estimated_month": "At least one month of your bill data was estimated, not measured.",
+    "savings_range_width": "Is the savings estimate too wide?",
 }
 
 

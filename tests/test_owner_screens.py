@@ -355,8 +355,8 @@ def test_ready_owner_page_shows_only_approved_content(tmp_path, monkeypatch):
     assert "Green option" in rendered
     for leaked in ("DRAFT SECRET", "CHALLENGE TEXT", "RESPONSE TEXT", "SKIP TEXT", "Skipped"):
         assert leaked not in rendered
-    assert "Download owner summary (Markdown)" in st.buttons
-    assert "Download application pack (Markdown)" in st.buttons
+    assert "Download your summary" in st.buttons
+    assert "Download the full pack" in st.buttons
 
 
 def test_skipped_financing_line_appears_at_most_once(tmp_path):

@@ -49,6 +49,10 @@ def base_run_log(verdict="recommended"):
                         "high": {"annual_savings": 2000.0, "payback_years": 4.5, "capex": 9000.0, "dscr": 1.8},
                     },
                     "assumptions": [{"name": "roof", "value": "ok", "note": "assumed"}],
+                    "gate_results": {
+                        "worth_it": {"actual": 6.0, "limit": 5, "pass": False, "evaluated_in": "savings"},
+                        "max_savings_range_width": {"actual": 0.4, "limit": 0.5, "pass": True, "evaluated_in": "savings"},
+                    },
                     "notes": "mock",
                 },
             },
@@ -266,3 +270,42 @@ def test_draft_lessons_do_not_load_but_approved_do(tmp_path, monkeypatch):
     assert loaded2 is True
     assert lessons[0]["id"] in ids2
     assert "too vague" in prompt2
+
+
+@pytest.mark.parametrize(
+    "verdict,expected",
+    [
+        ("recommended", "We recommend going ahead with the solar project."),
+        ("not recommended now", "We do not recommend going ahead with the solar project right now."),
+        ("needs more data", "We cannot recommend anything yet because we need more information."),
+    ],
+)
+def test_owner_summary_states_plain_recommendation(verdict, expected):
+    report = build_report(base_run_log(verdict), synthetic=True)
+    text = report["owner_summary"]
+    assert expected in text
+    assert "not a loan approval" in text.lower()
+
+
+def test_owner_facing_text_uses_plain_gate_names():
+    report = build_report(base_run_log("not recommended now"), synthetic=True)
+    assert "Time to pay back the cost" in report["application_pack"]
+    for text in (report["owner_summary"], report["application_pack"]):
+        assert "worth_it" not in text
+        assert "max_savings_range_width" not in text
+
+
+def test_repeated_lender_criteria_are_not_repeated_in_pack():
+    log = base_run_log("recommended")
+    option = log["traces"][2]["output"]["options"][0]
+    option["eligibility"]["unknown"] = [
+        {"criterion": "other_criteria", "expected": "criterion one"},
+        {"criterion": "other_criteria", "expected": "criterion two"},
+        {"criterion": "other_criteria", "expected": "criterion three"},
+        {"criterion": "other_criteria", "expected": "criterion four"},
+    ]
+
+    pack = build_report(log, synthetic=True)["application_pack"]
+
+    assert pack.count("Lender-specific criteria are still to confirm with the lender.") == 1
+    assert pack.count("- green: lender-specific criteria still to confirm with the lender.") == 1

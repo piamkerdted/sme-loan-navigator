@@ -12,6 +12,16 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
+from plain_language import (
+    GATE_UNITS,
+    assumption_label,
+    financing_verdict_text,
+    gate_label,
+    pass_text,
+    verdict_headline,
+    verdict_note,
+)
+
 PLACEHOLDER_RE = re.compile(r"\{\{fig:([a-zA-Z0-9_.-]+)\}\}")
 
 # Allowed numeric tokens in rendered text (not produced by placeholders).
@@ -400,12 +410,15 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
     else:
         lines.append("- Current annual electricity bill: not available from the bills provided.\n")
 
+    lines.append(f"- Result: {savings_verdict or 'needs more data'}.\n")
+    lines.append(f"- In plain words: {verdict_headline(savings_verdict)}\n")
+    lines.append(f"- {verdict_note(savings_verdict)}\n")
+
     if savings_verdict == "recommended" and "annual_savings_low" in registry and "annual_savings_high" in registry:
-        lines.append(f"- Result: {savings_verdict or 'recommended'}.\n")
         lines.append("- Expected yearly saving (range): {{fig:annual_savings_low}} to {{fig:annual_savings_high}}.\n")
         if "payback_base" in registry:
-            lines.append("- Payback time (base case): {{fig:payback_base}} years.\n")
-        # best financing
+            lines.append("- Time to pay back the cost (base case): {{fig:payback_base}} years.\n")
+        # best loan option
         if not financing_skipped and financing.get("options"):
             best = None
             for opt in financing.get("options", []):
@@ -414,18 +427,24 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
                     break
             if best:
                 name = best.get("option_name", "the top option")
-                lines.append(f"- Best financing route: {name}. Why: it has the lowest estimated total cost among options that pass the checks.\n")
+                lines.append(f"- Best loan option: {name}. It has the lowest estimated total cost among options that pass the checks.\n")
             else:
-                lines.append("- Best financing route: no option passed the checks. See the reasons below.\n")
+                lines.append("- Best loan option: none passed the checks. See the reasons below.\n")
         elif financing_skipped:
-            lines.append("- Financing was not run because the savings check was not recommended.\n")
+            lines.append("- Loan options were not compared because the savings result is not recommended.\n")
     else:
         # not recommended / needs more data
-        reasons = [str(r) for r in (savings.get("reasons") or []) if str(r).strip()]
-        reason = " ".join(reasons) or "the savings check did not show a clear enough result right now"
+        reasons = []
+        for item in savings.get("reasons") or []:
+            text = str(item).strip()
+            if text and text not in reasons:
+                reasons.append(text)
+        if reasons:
+            lines.append("- Why:\n")
+            for reason in reasons:
+                lines.append(f"  - {reason.rstrip('.')}.\n")
         if savings_verdict == "needs more data":
-            reason = "we do not have enough data yet to make a reliable estimate"
-        lines.append(f"- Result: {savings_verdict or 'needs more data'}. Plain-language reason: {reason.rstrip('.')}.\n")
+            lines.append("- What is missing: a full year of bills and the site details (roof size, business size, and local ownership).\n")
         lines.append("- What data or change would help: provide a full year of bills, confirm roof size and site details, and check the latest electricity rate and installer quote.\n")
         lines.append("- Financing section: not included because the savings result is not recommended.\n")
 
@@ -443,7 +462,7 @@ def _owner_summary_template(*, registry, synthetic, savings_verdict, financing_s
         if isinstance(skip, dict):
             lines.append(f"- Skipped {skip.get('stage', 'a stage')}: {str(skip.get('reason', 'not run')).rstrip('.')}.\n")
 
-    lines.append("\n## Key uncertainties\n")
+    lines.append("\n## What is still uncertain\n")
     uncertainties = []
     for flag in qa_flags[:5]:
         if isinstance(flag, dict):
@@ -501,7 +520,7 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
         if isinstance(skip, dict):
             lines.append(f"- Skipped {skip.get('stage', 'a stage')}: {str(skip.get('reason', 'not run')).rstrip('.')}.\n")
 
-    lines.append("\n## Project case (ranges and assumptions)\n")
+    lines.append("\n## The numbers behind this result\n")
     if "annual_savings_low" in registry and "annual_savings_high" in registry:
         lines.append("- Expected yearly saving range: {{fig:annual_savings_low}} to {{fig:annual_savings_high}}.\n")
     if "payback_low" in registry and "payback_high" in registry:
@@ -516,13 +535,13 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
             source = str(a.get("source_file") or a.get("source") or "logged tool output")
             date = str(a.get("effective_date") or "")
             suffix = f" Source: {source}." + (f" Effective: {date}." if date else "")
-            lines.append(f"- Assumption: {a.get('name','assumption')} = {value}.{suffix}\n")
+            lines.append(f"- Setting used: {assumption_label(a.get('name', 'assumption'))} = {value}.{suffix}\n")
     else:
-        lines.append("- Assumptions: see savings tool output in run_log.json.\n")
+        lines.append("- Settings used: see the savings details in run_log.json.\n")
 
     gate_results = savings.get("gate_results") or {}
     if gate_results:
-        lines.append("\n## Savings checks (actual vs limit)\n")
+        lines.append("\n## How each check scored\n")
         for gate_name, gate in gate_results.items():
             if not isinstance(gate, dict):
                 continue
@@ -530,14 +549,19 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
             limit_key = f"savings.gate.{gate_name}.limit"
             actual = f"{{{{fig:{actual_key}}}}}" if actual_key in registry else "not available"
             limit = f"{{{{fig:{limit_key}}}}}" if limit_key in registry else "not available"
-            lines.append(f"- {gate_name}: actual {actual}, limit {limit}.\n")
+            unit = GATE_UNITS.get(gate_name, "")
+            unit_text = f" {unit}" if unit else ""
+            lines.append(
+                f"- {gate_label(gate_name)}: {actual}{unit_text}. "
+                f"Allowed: {limit}. Result: {pass_text(gate.get('pass'))}.\n"
+            )
 
-    lines.append("\n## Financial summary\n")
+    lines.append("\n## Money summary\n")
     if "capex_base" in registry:
-        lines.append("- Base capex: {{fig:capex_base}}.\n")
+        lines.append("- Upfront cost (base case): {{fig:capex_base}}.\n")
     if "dscr_low" in registry:
-        lines.append("- DSCR (low case): {{fig:dscr_low}}.\n")
-    lines.append(f"- Savings verdict: {savings_verdict or 'not available'}.\n")
+        lines.append("- Loan repayment cover in the cautious case: {{fig:dscr_low}} times.\n")
+    lines.append(f"- Our recommendation: {savings_verdict or 'not available'}.\n")
 
     lines.append("\n## Financing comparison and verdicts\n")
     if financing_skipped or not financing.get("options"):
@@ -549,26 +573,29 @@ def _application_pack_template(*, registry, synthetic, savings_verdict, financin
         for opt in financing.get("options", []):
             name = opt.get("option_name", "option")
             verdict = opt.get("verdict", "uncertain")
-            lines.append(f"- {name}: verdict {verdict}.\n")
+            lines.append(f"- {name}: {financing_verdict_text(verdict)}.\n")
             if opt.get("rate_basis"):
-                lines.append(f"  - Rate basis: {opt['rate_basis']}.\n")
+                lines.append(f"  - Rate basis: {'placeholder rate' if str(opt['rate_basis']).lower() == 'proxy' else opt['rate_basis']}.\n")
             if has_proxy_rate:
                 lines.append("  - Rate note: any proxy rate is shown as a placeholder rate and must be confirmed with the lender.\n")
             if (opt.get("referral_fee_to_us_share") or 0) and float(opt.get("referral_fee_to_us_share") or 0) > 0:
                 lines.append("  - Referral fee disclosure: we may receive a referral fee for this option; it is disclosed here in plain language and does not affect the ranking.\n")
-            for u in ((opt.get("eligibility") or {}).get("unknown") or []):
-                if u.get("criterion") == "other_criteria":
-                    lines.append("  - A lender-specific criterion is to confirm with the lender.\n")
+            unknown = ((opt.get("eligibility") or {}).get("unknown") or [])
+            if any(u.get("criterion") == "other_criteria" for u in unknown):
+                lines.append("  - Lender-specific criteria are still to confirm with the lender.\n")
         if has_unresolved_other_criteria:
-            lines.append("- Unresolved lender criteria are listed as to confirm with the lender.\n")
+            lines.append("- Some lender criteria are still to confirm with the lender.\n")
 
     lines.append("\n## Criteria still to confirm with the lender\n")
     found = False
     for opt in (financing.get("options") or []):
-        for u in ((opt.get("eligibility") or {}).get("unknown") or []):
-            if u.get("criterion") == "other_criteria":
-                found = True
-                lines.append(f"- {opt.get('option_name','option')}: a lender-specific criterion (to confirm with the lender)\n")
+        unknown = ((opt.get("eligibility") or {}).get("unknown") or [])
+        if any(u.get("criterion") == "other_criteria" for u in unknown):
+            found = True
+            lines.append(
+                f"- {opt.get('option_name','option')}: lender-specific criteria "
+                "still to confirm with the lender.\n"
+            )
     if not found:
         lines.append("- No lender-specific criteria recorded; confirm final terms with the lender.\n")
 

@@ -32,18 +32,18 @@ WIDTH_REASON = (
 
 RESPONSE_TEMPLATES = {
     "optimistic_assumptions": (
-        "We checked the optimistic assumptions. A revision is allowed only for the base case, "
-        "so the low and high cases still use the configured bounds."
+        "We checked the best-case estimate. We only revise the middle estimate, "
+        "so the worst and best cases still use the configured bounds."
     ),
     "tariff_change_after_config_date": (
-        "The configured tariff starts after some bills. We kept the configured value and flagged it for review."
+        "The electricity price we used may be newer than some of your bills. We kept it and marked it for a person to review."
     ),
     "estimated_month": (
-        "We kept the estimated month tagged as estimated and checked it against the completeness gate."
+        "We kept that month marked as estimated and checked that we still meet the bill-coverage rules."
     ),
     "savings_range_width": (
-        "This cannot be resolved by a revision. The range comes from the configured low and high bounds, "
-        "so we kept both cases unchanged and left the result as not recommended now."
+        "This cannot be resolved by a revision. The range comes from the lowest and highest settings, "
+        "so we kept both unchanged."
     ),
 }
 
@@ -205,8 +205,6 @@ def _responses(challenges: list, revision: dict) -> list:
             challenge_type == "optimistic_assumptions"
             and bool(revision.get("applied"))
         )
-        if challenge_type == "savings_range_width":
-            response += " We cannot resolve this challenge by a revision."
         out.append({
             "id": str(item.get("id") or f"challenge_{index + 1}"),
             "type": challenge_type,

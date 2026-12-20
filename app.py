@@ -10,6 +10,7 @@ import streamlit as st
 from agents.base import load_env
 import pipeline
 import review
+from plain_language import gate_label, pass_text
 from web_support import (
     AGENT_STEPS,
     MAX_UPLOAD_BYTES,
@@ -187,7 +188,7 @@ def _render_needs_input(run_dir: str):
 
 
 def _render_blocked(status: dict):
-    st.error("We could not finish this check yet.")
+    st.error("We need a bit more information before we can finish.")
     st.write(sanitize_display_text(status.get("message") or "Some information is missing. Please check your bills and details, then try again."))
     items = status.get("owner_message_items") or []
     if items:
@@ -202,20 +203,22 @@ def _render_blocked(status: dict):
 
 def _render_pending_review(run_dir: str | None = None):
     st.info("A reviewer is checking your results.")
-    st.write("Your draft is saved. You can come back and press Refresh to see if it is ready.")
+    st.write("Nothing is final yet. You can close this page and come back later.")
+    st.write("Press Refresh to see if your result is ready.")
     if st.button("Refresh"):
         st.rerun()
 
 
 def _render_rejected(status: dict, run_dir: str | None = None):
-    st.error("This result could not be released.")
+    st.error("We could not share these results yet.")
     reason = status.get("reason") or status.get("message")
     if not reason and run_dir:
         from web_support import read_run_log
         log = read_run_log(run_dir)
         reason = ((log.get("review") or {}).get("reason"))
     reason = sanitize_display_text(reason or "A reviewer asked for changes before this can be shared.")
-    st.write(f"Reason: {reason}")
+    st.write(f"Why: {reason}")
+    st.write("What to do next: contact the team if you think this is wrong, or add the missing details and try again.")
 
 
 def _render_ready(run_dir: str):
@@ -230,10 +233,10 @@ def _render_ready(run_dir: str):
         return
 
     owner_text = sanitize_display_text(owner_path.read_text(encoding="utf-8"))
-    st.subheader("Your summary")
+    st.subheader("Your result")
     st.markdown(owner_text)
 
-    st.subheader("Financing comparison")
+    st.subheader("Loan options compared")
     rows = load_financing_table(run_dir)
     if rows:
         safe_rows = []
@@ -241,16 +244,16 @@ def _render_ready(run_dir: str):
             safe_rows.append({k: sanitize_display_text(str(v)) for k, v in row.items()})
         st.table(safe_rows)
     else:
-        st.write("No financing comparison is available for this result.")
+        st.write("No loan comparison is available for this result.")
 
     st.subheader("Downloads")
     with open(owner_path, "rb") as fh:
-        st.download_button("Download owner summary (Markdown)", data=fh.read(), file_name="owner_summary.md")
+        st.download_button("Download your summary", data=fh.read(), file_name="owner_summary.md")
     with open(pack_path, "rb") as fh:
-        st.download_button("Download application pack (Markdown)", data=fh.read(), file_name="application_pack.md")
+        st.download_button("Download the full pack", data=fh.read(), file_name="application_pack.md")
     if pdf_path:
         with open(pdf_path, "rb") as fh:
-            st.download_button("Download owner summary (PDF)", data=fh.read(), file_name="owner_summary.pdf")
+            st.download_button("Download your summary as PDF", data=fh.read(), file_name="owner_summary.pdf")
 
 
 def _gate_rows(gates: dict) -> list[dict]:
@@ -259,17 +262,19 @@ def _gate_rows(gates: dict) -> list[dict]:
         if not isinstance(gate, dict):
             continue
         rows.append({
-            "gate": name,
-            "actual": gate.get("actual"),
-            "limit": gate.get("limit"),
-            "pass": gate.get("pass"),
-            "evaluated_in": gate.get("evaluated_in", ""),
+            "Check": gate_label(name),
+            "Result": pass_text(gate.get("pass")),
+            "Actual": gate.get("actual"),
+            "Allowed": gate.get("limit"),
+            "Where checked": gate.get("evaluated_in", ""),
+            "Technical name": name,
         })
     return rows
 
 
 def render_reviewer():
-    st.title("Energy Saving Loan Navigator")
+    st.title("Enercred")
+    st.caption("Turning Energy Data into Credit Access")
     st.warning("Reviewer mode")
     st.caption("Local prototype switch, not real access control.")
 
@@ -278,7 +283,7 @@ def render_reviewer():
         st.info("No runs are waiting for review.")
         return
 
-    st.subheader("Pending review queue")
+    st.subheader("Runs waiting for review")
     st.dataframe(
         [
             {
@@ -302,8 +307,8 @@ def render_reviewer():
     run_dir = selected["run_dir"]
     evidence = review.review_evidence(run_dir)
 
-    st.subheader("Evidence (read-only)")
-    st.write(f"Savings verdict: {evidence['savings_verdict'] or 'not available'}")
+    st.subheader("Run details (read only)")
+    st.write(f"Our recommendation: {evidence['savings_verdict'] or 'not available'}")
     for reason in evidence["savings_reasons"]:
         st.write(f"- {reason}")
 
@@ -320,19 +325,19 @@ def render_reviewer():
             for case, values in ranges.items()
         ])
 
-    st.markdown("**Gates (actual vs limit)**")
+    st.markdown("**Checks (actual vs allowed)**")
     st.table(_gate_rows(evidence["gate_results"]))
 
-    st.markdown("**Pre-revision vs post-revision gates**")
+    st.markdown("**Checks before and after the revision**")
     pre_col, post_col = st.columns(2)
     with pre_col:
-        st.caption("Before revision")
+        st.caption("Before the revision")
         st.table(_gate_rows(evidence["pre_revision_gate_results"]))
     with post_col:
-        st.caption("After revision")
+        st.caption("After the revision")
         st.table(_gate_rows(evidence["post_revision_gate_results"]))
 
-    st.markdown("**Red-team challenges and responses**")
+    st.markdown("**Questions raised and answers**")
     if evidence["challenge_response"]:
         for item in evidence["challenge_response"]:
             st.write(f"- {item.get('message', 'challenge')}")
@@ -342,7 +347,7 @@ def render_reviewer():
     else:
         st.write("- none recorded")
 
-    st.markdown("**QA flags and how they were resolved**")
+    st.markdown("**Data checks and how they were resolved**")
     if evidence["qa_flags"]:
         for flag in evidence["qa_flags"]:
             status = "resolved" if flag.get("resolved") else "open"
@@ -351,14 +356,14 @@ def render_reviewer():
     else:
         st.write("- none recorded")
 
-    st.markdown("**Owner answers received**")
+    st.markdown("**Answers from the owner**")
     if evidence["owner_answers"]:
         for question, answer in evidence["owner_answers"].items():
             st.write(f"- {question}: {answer}")
     else:
         st.write("- none recorded")
 
-    st.markdown("**Financing options**")
+    st.markdown("**Loan options**")
     if evidence["financing_options"]:
         for option in evidence["financing_options"]:
             with st.expander(f"{option.get('option_name', 'option')} · {option.get('verdict', 'uncertain')}"):
@@ -376,14 +381,14 @@ def render_reviewer():
     else:
         st.write("- none recorded")
 
-    st.markdown("**Lessons loaded**")
+    st.markdown("**Guidance loaded**")
     if evidence["lessons_loaded"]:
         for item in evidence["lessons_loaded"]:
             st.write(f"- {item['agent']}: {', '.join(item['lesson_ids']) or 'lessons loaded'}")
     else:
         st.write("- none")
 
-    st.markdown("**Skipped stages**")
+    st.markdown("**Steps that did not run**")
     if evidence["skipped_stages"]:
         for item in evidence["skipped_stages"]:
             st.write(f"- {item['stage']}: {item['reason']}")
@@ -395,7 +400,7 @@ def render_reviewer():
     with st.expander("Draft application pack"):
         st.markdown(evidence["drafts"]["application_pack"] or "_No draft._")
 
-    st.subheader("Decision")
+    st.subheader("Your decision")
     reviewer = st.text_input("Reviewer name", key=f"reviewer_name_{selected['run_id']}")
 
     approve_col, reject_col = st.columns(2)
@@ -454,7 +459,8 @@ def render_reviewer():
 
 
 def render_owner():
-    st.title("Energy Saving Loan Navigator")
+    st.title("Enercred")
+    st.caption("Turning Energy Data into Credit Access")
     st.info("Synthetic demo data only. Estimates, not financial advice. No lender approval is implied.")
 
     with st.expander("What these words mean"):
@@ -588,7 +594,7 @@ def render_owner():
 
 
 def main():
-    st.set_page_config(page_title="Energy Saving Loan Navigator", layout="wide")
+    st.set_page_config(page_title="Enercred", layout="wide")
     _init_state()
     if review.reviewer_mode_enabled():
         render_reviewer()

@@ -18,6 +18,7 @@ from typing import Any, Callable
 import yaml
 
 from agents.base import missing_llm_config as _missing_llm_config
+from plain_language import financing_verdict_text, proxy_rate_note
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = ROOT / "config"
@@ -338,13 +339,14 @@ def load_financing_table(run_dir: str | Path) -> list[dict[str, Any]]:
             if vals:
                 total_range = f"{min(vals):,.0f} to {max(vals):,.0f}"
             unknown = ((opt.get("eligibility") or {}).get("unknown") or [])
-            still = "; ".join(str(u.get("expected") or u.get("criterion")) for u in unknown) or "None"
+            still = "Yes, some lender criteria" if unknown else "None"
             rows.append({
-                "Option": opt.get("option_name", ""),
-                "Type": opt.get("type", ""),
-                "Total cost range (estimate)": total_range,
-                "Verdict": opt.get("verdict", ""),
-                "Still to confirm": still,
+                "Loan option": opt.get("option_name", ""),
+                "Kind of loan": opt.get("type", ""),
+                "Estimated total cost (low to high)": total_range,
+                "Our view": financing_verdict_text(opt.get("verdict", "")),
+                "Interest rate": proxy_rate_note(opt.get("rate_basis")) or "From the lender option",
+                "Still to confirm with the lender": still,
             })
         return rows
     return []
