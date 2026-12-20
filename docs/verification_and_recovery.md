@@ -1,6 +1,6 @@
 # Enercred: verification, updates and recovery
 
-**Tagline:** Turning Energy Data into Credit Access
+**Turning energy data into credit access.**
 
 ## Verification
 
@@ -21,9 +21,40 @@ The suite covers:
 - founder review approve/reject/edit,
 - owner screens and reviewer mode.
 
-The project also checks that a run reaches `pending_review` in mock mode and
-that a second synthetic Singapore case reaches `recommended` with a financing
-comparison.
+Additional evidence from the project:
+
+- **Answer-key tests** compare parser and QA output against known injected
+  errors in the synthetic bills. The pipeline never reads the answer key.
+- **A bug found and fixed.** In one run, the red-team response replaced the low
+  and high cases with base values, the range-width gate passed trivially, and
+  the verdict flipped to "recommended". The fix keeps low and high at their
+  configured bounds, re-runs every gate after a revision, and rejects any
+  revision that improves a result. A regression test covers it.
+- **A leak caught by the harness.** The number-trace check flagged a
+  config-derived "S$30m" written into a pack. Reports now use generic wording
+  and a test guards it.
+- **Stop rules observed.** Runs stopped on missing LLM configuration, missing
+  config values and insufficient bills, each with a plain-language message.
+
+## Singapore case 2 observed result
+
+The clean control case (`cases/synthetic/sg_demo_sme_2`) was run end to end in
+mock mode.
+
+| Item | Observed |
+|---|---|
+| Months found / completeness | 12 of 12, completeness 1.0 |
+| Total electricity | 508,599 kWh, S$145,408.48 |
+| Data problems raised to the owner | None: no QA flags and no owner questions |
+| Savings verdict | `recommended`; every savings gate passed. Tightest: range width 0.3671 against the 0.5 limit |
+| Red-team challenges | 3 (optimistic assumptions, tariff date, range width), each answered |
+| Financing | Ran: 2 options shown (`efs_green_fixed_assets`, `efs_sme_fixed_assets`), both `uncertain`, both with proxy rates |
+| Founder decision | Approved in the verification run (reviewer action) |
+| What the owner saw | The reviewer status message until approval, then the released summary, financing table and pack downloads |
+
+The stress case (`cases/synthetic/sg_demo_sme`) plants a missing month, a
+repeated file, a kWh/MWh mix-up and a spike. The clean case is the control: it
+checks that the system does not invent problems.
 
 ## Run evidence
 
@@ -67,6 +98,22 @@ Draft lessons are stored but never loaded automatically.
 | Reviewer rejects a run | Status `rejected` with the reason | Fix the issue and rerun, or adjust the case |
 | Reviewer edits wording | Edit is validated first; a new number or banned word is refused | Reword without changing numbers or claims |
 | App or run error | The app shows a plain error and logs the event without file names | Check the log, fix the cause, rerun |
+
+Corrections and lessons are plain files under version control, so a bad lesson
+or edit can be reverted with Git.
+
+## Current constraints
+
+- Only synthetic data has been used. No real SME bills and no lender validation.
+- The tested user journey is Singapore. The Thailand config and case exist but
+  are not part of the verified user test.
+- The parser expects text-based PDFs in English.
+- Interest rates are proxies; gate thresholds are founder judgment.
+- Documented verification runs in mock mode.
+- Scope 2 only. Rooftop PV is the only modelled project.
+- `REVIEWER_MODE` is a local switch, not authentication.
+- Enercred recommends and never approves. Outputs are estimates, not financial
+  advice.
 
 ## Git history
 

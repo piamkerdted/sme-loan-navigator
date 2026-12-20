@@ -1,29 +1,33 @@
 # Enercred: company and product brief
 
-**Tagline:** Turning Energy Data into Credit Access
+**Turning energy data into credit access.**
 
-**Founder and product owner:** Kanitnuch Kerdted
+> Course prototype for *AI Coding in Finance* (Fall 2026) · built by **Kanitnuch Kerdted** · synthetic data only · estimates, not financial advice
 
 ## Company
 
 Enercred is an AI-native financial technology company. Its product helps SMEs
-in Southeast Asia turn energy data into something a lender can actually use:
-a traceable savings case and a financing comparison.
+in Southeast Asia turn electricity data into a solar savings case, a financing
+comparison, and a lender-ready pack.
 
 The company is a prototype built for the AICoding in Finance final project.
 It runs locally and uses synthetic data.
 
 ## Customer
 
-The customer is an SME owner in Singapore or Thailand who:
+The customer is an SME owner or finance manager at a small manufacturer with
+metered grid electricity and a usable roof, in Singapore or Thailand.
 
-- pays significant electricity bills,
-- owns or leases a roof that could carry solar,
-- is considering a loan for the project,
-- does not have an energy analyst or a structured lender pack.
+A concrete example: a 45-person precision-engineering shop in Singapore paying
+about S$150,000 a year for electricity. A large customer has asked for
+emissions data, and the owner suspects rooftop solar would cut the bill. The
+shop has no sustainability team and little time.
 
-The owner is not a finance specialist. The product must be readable without
-jargon.
+The prototype targets "trigger SMEs": firms with a reason to act, such as a
+customer or bank asking for emissions data, electricity as a significant cost,
+or an equipment purchase already planned.
+
+The owner is not a finance specialist. Output must be readable without jargon.
 
 ## Problem
 
@@ -34,18 +38,19 @@ An SME owner usually gets three disconnected things:
 3. A list of loan products with different rates, fees and criteria.
 
 Nothing connects the bill to the savings to the loan. The owner cannot tell
-which number is measured, which is estimated, and which is simply assumed.
+which number is measured, which is estimated, and which is assumed.
 
 ## Product
 
-Enercred produces a repeatable, reviewable workflow:
+Enercred runs a repeatable workflow:
 
-- a bill baseline with coverage, duplicates, unit corrections and QA flags,
-- a sized rooftop PV case with low, base and high savings,
-- gate results that show what passed and what did not,
-- a red-team challenge and a documented response,
-- a loan comparison with eligibility criteria and proxy-rate labels,
-- a founder-reviewed owner summary and application pack.
+1. Read the bills and build a baseline.
+2. Check the data and ask the owner only for what is genuinely missing.
+3. Size a rooftop solar system and model low/base/high savings.
+4. Red-team the result and answer each challenge.
+5. Compare financing options when the savings case is recommended.
+6. Hold the result for founder review.
+7. Release the owner summary and application pack only after approval.
 
 The product recommends. It never says a loan is approved or guaranteed.
 
@@ -57,8 +62,8 @@ The product recommends. It never says a loan is approved or guaranteed.
   challenges and answers, savings checks, assumptions, financing comparison,
   and the criteria still to confirm with a lender.
 
-Both documents state: estimates only, not financial advice, and no lender
-approval is implied.
+Both state: estimates only, not financial advice, and no lender approval is
+implied.
 
 ## How quality is judged
 
@@ -66,14 +71,14 @@ approval is implied.
   with a source and effective date, or a deterministic tool result.
 - **Honesty about uncertainty:** low/base/high ranges, estimated tags, and
   explicit reasons when a result is not recommended.
-- **Gate discipline:** thresholds come from `config/gates.yaml`, not from an
+- **Gate discipline:** thresholds come from `config/gates.yaml`, not an
   agent's opinion.
 - **No overclaiming:** verdicts are `likely`, `uncertain`, or `not eligible`.
   The words `approved` and `guaranteed` are banned outside quoted product names.
 - **Repeatability:** synthetic cases and automated tests reproduce results.
 - **Human review:** the founder approves, rejects, or edits before release.
 
-## Scope
+## Scope and constraints
 
 Prototype scope:
 
@@ -83,9 +88,19 @@ Prototype scope:
 - local Streamlit delivery,
 - founder review and plain-language owner output.
 
-Not in scope:
+Current constraints:
 
-- real lender APIs or automatic loan decisions,
-- real customer data,
-- public hosting,
-- legal or financial advice.
+- Only synthetic data has been used. No real SME bills and no lender validation.
+- The tested user journey is Singapore. The Thailand config and synthetic case
+  exist but are not part of the verified user test.
+- The bill parser expects text-based PDFs in English. Scanned or photographed
+  bills are not supported.
+- Interest rates are proxies, not bank quotes.
+- Gate thresholds are founder judgment, not lender policy.
+- Documented verification runs in mock mode.
+- Scope 2 (purchased electricity) only.
+- Enercred recommends and never approves. Outputs are estimates, not financial
+  advice.
+
+Not in scope: real lender APIs or automatic loan decisions, real customer
+data, public hosting, and legal or financial advice.

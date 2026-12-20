@@ -1,6 +1,6 @@
 # Enercred: team and workflow
 
-**Tagline:** Turning Energy Data into Credit Access
+**Turning energy data into credit access.**
 
 This note describes the agent team, the workflow, and what the harness decides
 versus what an agent decides.
@@ -8,26 +8,38 @@ versus what an agent decides.
 ## Workflow diagram
 
 ```mermaid
-flowchart TD
-    A[Owner uploads bills and business details] --> B[Intake agent]
-    B --> C[QA / red-team: data checks]
-    C -->|plain questions| D[Owner answers]
-    D --> C
-    C --> E[Savings agent: size and model]
-    E --> F[QA / red-team: challenge the case]
-    F --> G[Savings agent: answer each challenge]
-    G -->|recommended| H[Financing agent]
-    G -->|not recommended or needs data| I[Financing skipped with a reason]
-    H --> J[Founder review]
-    I --> J
-    J --> K[Reporter drafts owner summary and pack]
-    K --> L{Reviewer decision}
-    L -->|Approve| M[Owner sees final summary and pack]
-    L -->|Reject| N[Owner sees the reason]
-    L -->|Edit wording| K
+flowchart LR
+  U[SME owner uploads bills and details] --> V{Config valid?}
+  V -- no --> X[Stop: setup incomplete]
+  V -- yes --> I[Intake agent reads bills]
+  I --> Q[QA agent flags problems]
+  Q -- questions --> O[Owner answers, max 2 rounds]
+  O --> Q
+  Q -- data ok --> S[Savings agent: sizing, PV model, gates]
+  S --> R[Red-team challenge and response]
+  R --> D{Verdict}
+  D -- recommended --> F[Financing agent]
+  D -- not recommended or needs data --> P
+  F --> P[Reporter drafts summary and pack]
+  P --> G[Founder review: approve, edit, reject]
+  G -- approve --> OUT[Owner sees summary and pack]
+  G -- reject --> RJ[Owner sees the reason]
 ```
 
-## Annotated roles
+## Agent team
+
+This is the same team table as the README.
+
+| Agent | Does | Calls these tools | Cannot |
+|---|---|---|---|
+| **Intake** | Reads each bill into structured records with source file and page | bill parser, `monthly_summary` | Do arithmetic |
+| **QA / red-team** | Flags missing months, duplicates, unit errors and spikes; writes plain-language owner questions; later challenges the savings case | `completeness`, `monthly_summary` | Resolve its own challenges |
+| **Savings** | Chooses assumptions inside config bounds, runs sizing and the PV model, applies gates, answers challenges | sizing tool, `pv_model` | Narrow or collapse low/high cases, or improve a gate by revising |
+| **Financing** | Compares every catalogue option, ranks by total cost to the SME, checks eligibility, labels proxy rates | `compare_loans` | Say "approved" or "guaranteed" |
+| **Reporter** | Drafts the owner summary and application pack from logged figures | placeholder filler | Type a number it was not given |
+| **Orchestrator** | Runs the flow, enforces gates and the round limit, writes `run_log.json` and `status.json` | all of the above | Skip the founder review |
+
+## Detailed role annotations
 
 | Role | Inputs | Outputs | Tools | Skills | Knowledge sources | Permissions |
 |---|---|---|---|---|---|---|
@@ -56,7 +68,7 @@ time.
 1. **Owner to intake:** bills and business details.
 2. **Intake to QA:** typed records, totals, coverage and flags.
 3. **QA to owner:** only plain-language questions that cannot be resolved from the bills.
-4. **QA to savings:** the baseline and the gate context.
+4. **QA to savings:** the baseline and gate context.
 5. **Savings to challenge:** a low/base/high case with gate results.
 6. **Challenge back to savings:** typed challenges, each answered and optionally revised on the base case only.
 7. **Savings to financing:** only when the verdict is `recommended`.
@@ -65,27 +77,17 @@ time.
 10. **Reporter to reviewer:** drafts, held until a decision.
 11. **Reviewer to owner:** final files or the rejection reason.
 
-## Agent decisions vs harness/controller rules
+## Agent decisions versus harness rules
 
-**Agents decide:**
+This matches the README's split.
 
-- how to read and flag bill problems,
-- which owner questions are needed,
-- how to explain a savings result,
-- how to answer a red-team challenge,
-- which loan option fits best,
-- how to phrase the owner summary.
-
-**The harness/controller enforces:**
-
-- which tools each agent may call (`allowed_tools` in `agents/*.py`),
-- gate values from `config/gates.yaml`; a blank required gate blocks the run,
-- the maximum owner-question rounds,
-- the mock LLM fixture in mock mode,
-- the figure-traceability check that rejects untraceable numbers,
-- the founder review gate that withholds drafts,
-- the reviewer-mode switch and the approve/reject/edit rules,
-- the run log and status file layout.
+| Agents decide | The harness enforces |
+|---|---|
+| Which anomalies matter and how to word owner questions | Config validator: no blank, unsourced, stale, future-dated or mis-ordered values |
+| Where inside the config bounds the base case sits | Gates from `config/gates.yaml` |
+| How to answer each red-team challenge | A revision can never improve a gate result |
+| How to explain a verdict in plain language | Every number must trace to the run log, and banned words ("approved", "guaranteed") are refused |
+| Which financing criteria are met, unmet or unknown | Round limit on owner questions; drafts withheld until approval |
 
 ## Deterministic code for calculations
 
@@ -105,9 +107,10 @@ performs the approve/reject/edit actions.
 
 The founder, not an agent, retains:
 
+- every config value, its source and its date,
+- every gate threshold,
 - approval or rejection of every run,
 - approval of wording edits,
-- gate thresholds and config values,
 - which lessons are approved for future prompts,
 - whether reviewer mode is enabled.
 
